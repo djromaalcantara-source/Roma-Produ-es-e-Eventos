@@ -5,7 +5,7 @@ interface AuthGateProps {
   onSignIn: () => Promise<void>;
 }
 
-const HERO_IMAGE = '/src/assets/images/hero_live_music_stage_1798252381720.jpg';
+const HERO_IMAGE = '/assets/aistudio/IMG_3554_0e0e47ed.jpeg';
 
 export function AuthGate({ onSignIn }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
@@ -26,25 +26,25 @@ export function AuthGate({ onSignIn }: AuthGateProps) {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-12 bg-[#F6F7F9]">
-      {/* Left clean photography panel */}
-      <div className="relative hidden lg:block lg:col-span-7 overflow-hidden bg-slate-950">
+    <div className="min-h-screen bg-[#F6F7F9] flex flex-col lg:grid lg:grid-cols-12">
+      {/* Clean photography panel */}
+      <div className="relative overflow-hidden bg-slate-950 h-[38vh] min-h-[240px] lg:h-auto lg:min-h-screen lg:col-span-7">
         {!imgFailed ? (
           <img
             src={HERO_IMAGE}
-            alt="Música ao vivo acústica em restaurante acolhedor à noite"
+            alt="Apresentação de música ao vivo"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover object-[42%_22%]"
           />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-slate-800 to-teal-950" />
         )}
-        <div className="absolute inset-0 bg-black/25" />
+        <div className="absolute inset-0 bg-black/20" />
       </div>
 
-      {/* Right minimal login panel */}
-      <div className="lg:col-span-5 flex items-center justify-center p-6 sm:p-10">
+      {/* Minimal login panel */}
+      <div className="flex-1 flex items-center justify-center p-6 sm:p-10 lg:col-span-5">
         <div className="w-full max-w-sm bg-white border border-slate-200 rounded-xl p-10 text-center">
           <div className="flex justify-center mb-6">
             <RomaLogo variant="full" />

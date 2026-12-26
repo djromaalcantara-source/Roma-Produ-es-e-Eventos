@@ -25,9 +25,12 @@ interface RestaurantsViewProps {
   onOpenVenueAgenda: (id: string) => void;
 }
 
-const IMAGE_PATHS: Record<Exclude<VenueImageKey, 'custom'>, string> = {
-  bombar: '/src/assets/images/venue_bombar_1798252381486.jpg',
-  vilarejo: '/src/assets/images/venue_vilarejo_1798252382557.jpg',
+const DEFAULT_VENUE_PHOTO = '/assets/aistudio/IMG_3554_0e0e47ed.jpeg';
+
+const IMAGE_PATHS: Record<VenueImageKey, string> = {
+  bombar: DEFAULT_VENUE_PHOTO,
+  vilarejo: DEFAULT_VENUE_PHOTO,
+  custom: DEFAULT_VENUE_PHOTO,
 };
 
 const EMPTY_FORM: RestaurantInput = {
@@ -186,10 +189,7 @@ export function RestaurantsView({
         {restaurants.map((rest) => {
           const annualSlots = countAnnualDefaultDates(year, rest.defaultDays);
           const stat = statsByVenue.get(rest.id) || { spend: 0, shows: 0 };
-          const imgPath =
-            rest.imageKey !== 'custom' && !brokenImages[rest.id]
-              ? IMAGE_PATHS[rest.imageKey]
-              : null;
+          const imgPath = !brokenImages[rest.id] ? IMAGE_PATHS[rest.imageKey] || DEFAULT_VENUE_PHOTO : null;
 
           return (
             <article
@@ -200,12 +200,12 @@ export function RestaurantsView({
                 {imgPath ? (
                   <img
                     src={imgPath}
-                    alt={`Ambiente do restaurante ${rest.name}`}
+                    alt={`Apresentação de música ao vivo em ${rest.name}`}
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [rest.id]: true }))
                     }
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-[42%_22%]"
                   />
                 ) : (
                   <div

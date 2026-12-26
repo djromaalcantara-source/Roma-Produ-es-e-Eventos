@@ -438,10 +438,10 @@ function WorkspaceApp() {
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid lg:grid-cols-12 items-stretch">
               <div className="lg:col-span-5 relative min-h-[240px] bg-slate-900">
                 <img
-                  src="/src/assets/images/venue_bombar_1798252381486.jpg"
-                  alt="Ambiente de restaurante com música ao vivo"
+                  src="/assets/aistudio/IMG_3554_0e0e47ed.jpeg"
+                  alt="Apresentação de música ao vivo"
                   referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover"
+                  className="absolute inset-0 w-full h-full object-cover object-[42%_22%]"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
               </div>
