@@ -16,8 +16,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Single master administrator account (strictly verified email)
+    function isAdmin() {
+      return isVerified() && userEmail() == 'djromaalcantara@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 128
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$')
+        && !email.matches('.*\\.\\..*');
     }
 
     function incoming() {
@@ -55,6 +72,36 @@ service cloud.firestore {
         && (days.size() == 0 || days[0] is int);
     }
 
+    function isValidRestaurantIdList(ids) {
+      return ids is list
+        && ids.size() <= 50
+        && (ids.size() == 0 || (ids[0] is string && ids[0].size() >= 1 && ids[0].size() <= 128));
+    }
+
+    // Access grant lookup helpers (single request-constant path keyed by user's verified email)
+    function grantPath() {
+      return /databases/$(database)/documents/accessGrants/$(userEmail());
+    }
+
+    function hasActiveGrant() {
+      return isVerified()
+        && !isAdmin()
+        && exists(grantPath())
+        && get(grantPath()).data.active == true;
+    }
+
+    function canReadRestaurant(restId) {
+      return isAdmin()
+        || (hasActiveGrant() && restId in get(grantPath()).data.restaurantIds);
+    }
+
+    function canEditRestaurantBookings(restId) {
+      return isAdmin()
+        || (hasActiveGrant()
+            && get(grantPath()).data.role == 'editor'
+            && restId in get(grantPath()).data.restaurantIds);
+    }
+
     // Validation blueprint: Restaurant
     function isValidRestaurant(data) {
       return data.keys().hasAll([
@@ -83,7 +130,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation blueprint: Artist
+    // Validation blueprint: Artist (private PII — master admin only)
     function isValidArtist(data) {
       return data.keys().hasAll([
           'ownerId', 'name', 'genre', 'formation', 'defaultFee',
@@ -107,7 +154,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation blueprint: Booking
+    // Validation blueprint: Booking (ownerId verified relationally in allow create/update)
     function isValidBooking(data) {
       return data.keys().hasAll([
           'ownerId', 'restaurantId', 'artistId', 'artistName', 'genre',
@@ -120,7 +167,6 @@ service cloud.firestore {
           'isCanceled', 'isExtraDate', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && isValidId(data.restaurantId)
         && data.artistId is string
         && data.artistId.size() <= 128
@@ -140,22 +186,67 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: AccessGrant (master admin only writes)
+    function isValidAccessGrant(data, emailKey) {
+      return data.keys().hasAll([
+          'email', 'displayName', 'role', 'restaurantIds',
+          'active', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'role', 'restaurantIds',
+          'active', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidEmailKey(data.email)
+        && data.email == emailKey
+        && isValidString(data.displayName, 0, 80)
+        && data.role in ['viewer', 'editor']
+        && isValidRestaurantIdList(data.restaurantIds)
+        && data.active is bool
+        && isValidString(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Access grants collection (controls which Google accounts may enter and which restaurants they see)
+    match /accessGrants/{emailKey} {
+      allow get: if isAdmin()
+        || (isVerified() && isValidEmailKey(emailKey) && emailKey == userEmail());
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidAccessGrant(incoming(), emailKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && isValidAccessGrant(incoming(), emailKey)
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'restaurantIds', 'active', 'notes', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidEmailKey(emailKey);
+    }
+
     // Restaurants collection
     match /restaurants/{restaurantId} {
-      allow get: if isSignedIn()
-        && isValidId(restaurantId)
-        && existing().ownerId == request.auth.uid;
+      allow get: if isValidId(restaurantId) && canReadRestaurant(restaurantId);
 
-      allow list: if isSignedIn()
-        && existing().ownerId == request.auth.uid;
+      // Only master admin may list all restaurants; granted accounts fetch only their authorized IDs via get()
+      allow list: if isAdmin() && existing().ownerId == request.auth.uid;
 
-      allow create: if isVerified()
+      allow create: if isAdmin()
         && isValidId(restaurantId)
         && isValidRestaurant(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if isAdmin()
         && isValidId(restaurantId)
         && isValidRestaurant(incoming())
         && existing().ownerId == request.auth.uid
@@ -172,27 +263,27 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt'])
         );
 
-      allow delete: if isVerified()
+      allow delete: if isAdmin()
         && isValidId(restaurantId)
         && existing().ownerId == request.auth.uid;
     }
 
-    // Artists collection (contains private PII: phone, pixKey)
+    // Artists collection (strictly private to master admin — contains phones and PIX keys)
     match /artists/{artistId} {
-      allow get: if isSignedIn()
+      allow get: if isAdmin()
         && isValidId(artistId)
         && existing().ownerId == request.auth.uid;
 
-      allow list: if isSignedIn()
+      allow list: if isAdmin()
         && existing().ownerId == request.auth.uid;
 
-      allow create: if isVerified()
+      allow create: if isAdmin()
         && isValidId(artistId)
         && isValidArtist(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if isAdmin()
         && isValidId(artistId)
         && isValidArtist(incoming())
         && existing().ownerId == request.auth.uid
@@ -204,32 +295,32 @@ service cloud.firestore {
           'phone', 'pixKey', 'instagram', 'notes', 'updatedAt'
         ]);
 
-      allow delete: if isVerified()
+      allow delete: if isAdmin()
         && isValidId(artistId)
         && existing().ownerId == request.auth.uid;
     }
 
-    // Bookings collection (Master Gate: validates parent restaurant ownership)
+    // Bookings collection (Master Gate: admin owns all; granted users restricted strictly to allowed restaurantIds)
     match /bookings/{bookingId} {
-      allow get: if isSignedIn()
-        && isValidId(bookingId)
-        && existing().ownerId == request.auth.uid;
+      allow get: if isValidId(bookingId)
+        && canReadRestaurant(existing().restaurantId);
 
-      allow list: if isSignedIn()
-        && existing().ownerId == request.auth.uid;
+      allow list: if (isAdmin() && existing().ownerId == request.auth.uid)
+        || (hasActiveGrant() && existing().restaurantId in get(grantPath()).data.restaurantIds);
 
       allow create: if isVerified()
         && isValidId(bookingId)
         && isValidBooking(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && canEditRestaurantBookings(incoming().restaurantId)
         && exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId))
-        && get(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)).data.ownerId == request.auth.uid;
+        && incoming().ownerId == get(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)).data.ownerId;
 
       allow update: if isVerified()
         && isValidId(bookingId)
         && isValidBooking(incoming())
-        && existing().ownerId == request.auth.uid
+        && canEditRestaurantBookings(existing().restaurantId)
         && incoming().ownerId == existing().ownerId
         && incoming().restaurantId == existing().restaurantId
         && incoming().date == existing().date
@@ -249,7 +340,7 @@ service cloud.firestore {
 
       allow delete: if isVerified()
         && isValidId(bookingId)
-        && existing().ownerId == request.auth.uid;
+        && canEditRestaurantBookings(existing().restaurantId);
     }
   }
 }

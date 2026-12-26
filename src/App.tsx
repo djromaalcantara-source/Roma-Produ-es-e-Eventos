@@ -6,28 +6,39 @@ import {
   Download,
   LogOut,
   Plus,
+  ShieldCheck,
   Store,
   Users,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
+  AccessGrant,
   AgendaSlot,
   AppTab,
   Artist,
   Booking,
+  MASTER_ADMIN_EMAIL,
   Restaurant,
 } from './types';
 import {
+  AccessGrantInput,
   ArtistInput,
   createArtist,
   createRestaurant,
+  deleteAccessGrant,
   deleteArtist,
   deleteBooking,
   deleteRestaurant,
+  fetchAllAccessGrants,
   fetchArtists,
+  fetchBookingsForRestaurants,
   fetchBookingsForYear,
+  fetchMyAccessGrant,
   fetchRestaurants,
+  fetchRestaurantsByIds,
+  normalizeEmail,
   RestaurantInput,
+  saveAccessGrant,
   saveBooking,
   seedInitialVenues,
   updateArtist,
@@ -36,24 +47,39 @@ import {
 import { buildMonthlySlots, formatMonthKey, formatMonthTitle } from './utils/dates';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
+import { AccessDenied } from './components/AccessDenied';
 import { AgendaView } from './components/AgendaView';
 import { SummaryView } from './components/SummaryView';
 import { RestaurantsView } from './components/RestaurantsView';
 import { ArtistsView } from './components/ArtistsView';
+import { AccessView } from './components/AccessView';
 import { BookingModal } from './components/BookingModal';
 import { ExportModal } from './components/ExportModal';
 import { RomaLogo } from './components/RomaLogo';
 
-const NAV_ITEMS: { id: AppTab; label: string; icon: typeof CalendarDays }[] = [
+const ALL_NAV_ITEMS: {
+  id: AppTab;
+  label: string;
+  icon: typeof CalendarDays;
+  adminOnly?: boolean;
+}[] = [
   { id: 'agenda', label: 'Agenda', icon: CalendarDays },
   { id: 'resumo', label: 'Gastos Mensais', icon: BarChart3 },
-  { id: 'restaurantes', label: 'Restaurantes', icon: Store },
-  { id: 'artistas', label: 'Artistas', icon: Users },
+  { id: 'restaurantes', label: 'Restaurantes', icon: Store, adminOnly: true },
+  { id: 'artistas', label: 'Artistas', icon: Users, adminOnly: true },
+  { id: 'acessos', label: 'Acessos', icon: ShieldCheck, adminOnly: true },
 ];
+
+type AccessState =
+  | { status: 'checking' }
+  | { status: 'admin' }
+  | { status: 'granted'; grant: AccessGrant }
+  | { status: 'denied'; reason: 'not_granted' | 'inactive' | 'no_venues' };
 
 function WorkspaceApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [access, setAccess] = useState<AccessState>({ status: 'checking' });
 
   const [tab, setTab] = useState<AppTab>('agenda');
   const [year, setYear] = useState(2027);
@@ -63,6 +89,7 @@ function WorkspaceApp() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [grants, setGrants] = useState<AccessGrant[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -71,6 +98,11 @@ function WorkspaceApp() {
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [isAddingExtraDate, setIsAddingExtraDate] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+
+  const isAdmin = access.status === 'admin';
+  const canEditAgenda =
+    access.status === 'admin' ||
+    (access.status === 'granted' && access.grant.role === 'editor');
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -87,31 +119,104 @@ function WorkspaceApp() {
     return unsub;
   }, []);
 
-  const loadAllData = useCallback(async (uid: string, targetYear: number) => {
-    setDataLoading(true);
-    try {
-      const [rList, aList, bList] = await Promise.all([
-        fetchRestaurants(uid),
-        fetchArtists(uid),
-        fetchBookingsForYear(uid, targetYear),
-      ]);
-      setRestaurants(rList);
-      setArtists(aList);
-      setBookings(bList);
-    } finally {
-      setDataLoading(false);
-    }
-  }, []);
-
+  // Resolve user access level strictly on login
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady) return;
+    if (!user) {
+      setAccess({ status: 'checking' });
       setRestaurants([]);
       setArtists([]);
       setBookings([]);
+      setGrants([]);
       return;
     }
-    void loadAllData(user.uid, year);
-  }, [authReady, user, year, loadAllData]);
+
+    const email = normalizeEmail(user.email || '');
+    if (email === MASTER_ADMIN_EMAIL && user.emailVerified) {
+      setAccess({ status: 'admin' });
+      return;
+    }
+
+    let cancelled = false;
+    setAccess({ status: 'checking' });
+    void (async () => {
+      if (!user.emailVerified) {
+        if (!cancelled) setAccess({ status: 'denied', reason: 'not_granted' });
+        return;
+      }
+      const grant = await fetchMyAccessGrant(email);
+      if (cancelled) return;
+      if (!grant) {
+        setAccess({ status: 'denied', reason: 'not_granted' });
+      } else if (!grant.active) {
+        setAccess({ status: 'denied', reason: 'inactive' });
+      } else if (!grant.restaurantIds || grant.restaurantIds.length === 0) {
+        setAccess({ status: 'denied', reason: 'no_venues' });
+      } else {
+        setAccess({ status: 'granted', grant });
+        setTab('agenda');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user]);
+
+  // Load workspace data based on resolved access
+  const loadData = useCallback(
+    async (currentUser: User, currentAccess: AccessState, targetYear: number) => {
+      if (currentAccess.status === 'admin') {
+        setDataLoading(true);
+        try {
+          const [rList, aList, bList, gList] = await Promise.all([
+            fetchRestaurants(currentUser.uid),
+            fetchArtists(currentUser.uid),
+            fetchBookingsForYear(currentUser.uid, targetYear),
+            fetchAllAccessGrants(),
+          ]);
+          setRestaurants(rList);
+          setArtists(aList);
+          setBookings(bList);
+          setGrants(gList);
+        } finally {
+          setDataLoading(false);
+        }
+      } else if (currentAccess.status === 'granted') {
+        setDataLoading(true);
+        try {
+          const allowedIds = currentAccess.grant.restaurantIds;
+          const [rList, bList] = await Promise.all([
+            fetchRestaurantsByIds(allowedIds),
+            fetchBookingsForRestaurants(allowedIds, targetYear),
+          ]);
+          setRestaurants(rList);
+          setArtists([]);
+          setBookings(bList);
+          setGrants([]);
+          if (rList.length === 1) {
+            setSelectedRestaurantId(rList[0].id);
+          }
+        } finally {
+          setDataLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    if (access.status !== 'admin' && access.status !== 'granted') return;
+    void loadData(user, access, year);
+  }, [authReady, user, access, year, loadData]);
+
+  // Ensure non-admin never sits on an admin-only tab
+  useEffect(() => {
+    if (access.status === 'granted' && (tab === 'restaurantes' || tab === 'artistas' || tab === 'acessos')) {
+      setTab('agenda');
+    }
+  }, [access.status, tab]);
 
   const monthKey = useMemo(() => formatMonthKey(year, monthIndex), [year, monthIndex]);
 
@@ -125,6 +230,11 @@ function WorkspaceApp() {
     [year, monthIndex, restaurants, bookings]
   );
 
+  const visibleNavItems = useMemo(
+    () => ALL_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin),
+    [isAdmin]
+  );
+
   const handleSignIn = async () => {
     await signInWithPopup(auth, googleProvider);
   };
@@ -134,7 +244,7 @@ function WorkspaceApp() {
   };
 
   const handleSeedInitial = async () => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     setSeeding(true);
     try {
       await seedInitialVenues(user.uid);
@@ -159,8 +269,11 @@ function WorkspaceApp() {
     isExtraDate: boolean;
     notes: string;
   }) => {
-    if (!user) return;
-    await saveBooking(user.uid, payload.existingId, {
+    if (!user || !canEditAgenda) return;
+    const targetRest = restaurants.find((r) => r.id === payload.restaurantId);
+    const ownerUid = targetRest?.ownerId || user.uid;
+
+    await saveBooking(ownerUid, payload.existingId, {
       restaurantId: payload.restaurantId,
       artistId: payload.artistId,
       artistName: payload.artistName,
@@ -172,25 +285,29 @@ function WorkspaceApp() {
       isExtraDate: payload.isExtraDate,
       notes: payload.notes,
     });
+
     const bookingYear = Number(payload.date.slice(0, 4));
     if (bookingYear !== year) {
       setYear(bookingYear);
-    } else {
+    } else if (access.status === 'admin') {
       const updated = await fetchBookingsForYear(user.uid, year);
+      setBookings(updated);
+    } else if (access.status === 'granted') {
+      const updated = await fetchBookingsForRestaurants(access.grant.restaurantIds, year);
       setBookings(updated);
     }
     showToast(payload.isCanceled ? 'Data marcada como sem música.' : 'Apresentação salva.');
   };
 
   const handleDeleteBooking = async (bookingId: string) => {
-    if (!user) return;
+    if (!user || !canEditAgenda) return;
     await deleteBooking(bookingId);
     setBookings((prev) => prev.filter((b) => b.id !== bookingId));
     showToast('Data liberada.');
   };
 
   const handleCreateRestaurant = async (input: RestaurantInput) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await createRestaurant(user.uid, input);
     const updated = await fetchRestaurants(user.uid);
     setRestaurants(updated);
@@ -198,7 +315,7 @@ function WorkspaceApp() {
   };
 
   const handleUpdateRestaurant = async (id: string, input: RestaurantInput) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await updateRestaurant(id, input);
     const updated = await fetchRestaurants(user.uid);
     setRestaurants(updated);
@@ -206,7 +323,7 @@ function WorkspaceApp() {
   };
 
   const handleDeleteRestaurant = async (id: string) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await deleteRestaurant(user.uid, id);
     const [rList, bList] = await Promise.all([
       fetchRestaurants(user.uid),
@@ -219,7 +336,7 @@ function WorkspaceApp() {
   };
 
   const handleCreateArtist = async (input: ArtistInput) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await createArtist(user.uid, input);
     const updated = await fetchArtists(user.uid);
     setArtists(updated);
@@ -227,7 +344,7 @@ function WorkspaceApp() {
   };
 
   const handleUpdateArtist = async (id: string, input: ArtistInput) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await updateArtist(id, input);
     const updated = await fetchArtists(user.uid);
     setArtists(updated);
@@ -235,10 +352,25 @@ function WorkspaceApp() {
   };
 
   const handleDeleteArtist = async (id: string) => {
-    if (!user) return;
+    if (!user || !isAdmin) return;
     await deleteArtist(id);
     setArtists((prev) => prev.filter((a) => a.id !== id));
     showToast('Artista removido.');
+  };
+
+  const handleSaveAccessGrant = async (existingId: string | null, input: AccessGrantInput) => {
+    if (!isAdmin) return;
+    await saveAccessGrant(existingId, input);
+    const updated = await fetchAllAccessGrants();
+    setGrants(updated);
+    showToast(existingId ? 'Permissão atualizada.' : 'Acesso liberado.');
+  };
+
+  const handleDeleteAccessGrant = async (emailKey: string) => {
+    if (!isAdmin) return;
+    await deleteAccessGrant(emailKey);
+    setGrants((prev) => prev.filter((g) => g.id !== emailKey));
+    showToast('Acesso revogado.');
   };
 
   if (!authReady) {
@@ -253,6 +385,24 @@ function WorkspaceApp() {
     return <AuthGate onSignIn={handleSignIn} />;
   }
 
+  if (access.status === 'checking') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9]">
+        <div className="text-sm text-slate-500">Verificando acesso...</div>
+      </div>
+    );
+  }
+
+  if (access.status === 'denied') {
+    return (
+      <AccessDenied
+        email={user.email || ''}
+        reason={access.reason}
+        onSignOut={handleSignOut}
+      />
+    );
+  }
+
   const pageTitle =
     tab === 'agenda'
       ? `Agenda · ${formatMonthTitle(monthKey)}`
@@ -260,7 +410,9 @@ function WorkspaceApp() {
       ? `Gastos Mensais · ${year}`
       : tab === 'restaurantes'
       ? 'Restaurantes'
-      : 'Banco de Artistas';
+      : tab === 'artistas'
+      ? 'Banco de Artistas'
+      : 'Controle de Acessos';
 
   return (
     <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
@@ -281,7 +433,7 @@ function WorkspaceApp() {
         </div>
 
         <nav className="flex-1 px-3 py-5 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
@@ -324,7 +476,7 @@ function WorkspaceApp() {
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
             <div className="min-w-0">
               <p className="text-xs font-medium text-white truncate">
-                {user.displayName || 'Curador'}
+                {user.displayName || (isAdmin ? 'Admin' : 'Convidado')}
               </p>
               <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
             </div>
@@ -379,7 +531,7 @@ function WorkspaceApp() {
               </button>
             )}
 
-            {tab === 'agenda' && restaurants.length > 0 && (
+            {tab === 'agenda' && restaurants.length > 0 && canEditAgenda && (
               <button
                 type="button"
                 onClick={() => {
@@ -407,7 +559,7 @@ function WorkspaceApp() {
 
         {/* Mobile navigation strip */}
         <nav className="lg:hidden bg-white border-b border-slate-200 px-3 py-1.5 flex items-center gap-1 overflow-x-auto print:hidden">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = tab === item.id;
             return (
               <button
@@ -435,43 +587,49 @@ function WorkspaceApp() {
               <div className="h-80 bg-white border border-slate-200 rounded-xl animate-pulse" />
             </div>
           ) : restaurants.length === 0 && (tab === 'agenda' || tab === 'resumo') ? (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid lg:grid-cols-12 items-stretch">
-              <div className="lg:col-span-5 relative min-h-[240px] bg-slate-900">
-                <img
-                  src="/assets/aistudio/IMG_3554_0e0e47ed.jpeg"
-                  alt="Apresentação de música ao vivo"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover object-[42%_22%]"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
-              </div>
-              <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-center">
-                <h2 className="font-display text-2xl font-bold text-slate-900 mb-2 text-balance">
-                  Pronto para montar sua agenda de {year}
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed max-w-xl mb-6">
-                  Comece criando <strong>Bombar</strong> e <strong>Vilarejo</strong> com todas as sextas e sábados de {year} já pré-estabelecidos (105 datas por restaurante). Depois, você pode adicionar outros restaurantes e ajustar os dias da semana quando quiser.
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={seeding}
-                    onClick={handleSeedInitial}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {seeding ? 'Configurando...' : 'Iniciar com Bombar e Vilarejo'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab('restaurantes')}
-                    className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    Cadastrar outro restaurante
-                  </button>
+            isAdmin ? (
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid lg:grid-cols-12 items-stretch">
+                <div className="lg:col-span-5 relative min-h-[240px] bg-slate-900">
+                  <img
+                    src="/assets/aistudio/IMG_3554_0e0e47ed.jpeg"
+                    alt="Apresentação de música ao vivo"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover object-[42%_22%]"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+                </div>
+                <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-center">
+                  <h2 className="font-display text-2xl font-bold text-slate-900 mb-2 text-balance">
+                    Pronto para montar sua agenda de {year}
+                  </h2>
+                  <p className="text-sm text-slate-600 leading-relaxed max-w-xl mb-6">
+                    Comece criando <strong>Bombar</strong> e <strong>Vilarejo</strong> com todas as sextas e sábados de {year} já pré-estabelecidos (105 datas por restaurante). Depois, você pode adicionar outros restaurantes e ajustar os dias da semana quando quiser.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={seeding}
+                      onClick={handleSeedInitial}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {seeding ? 'Configurando...' : 'Iniciar com Bombar e Vilarejo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTab('restaurantes')}
+                      className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Cadastrar outro restaurante
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-sm text-slate-600">
+                Nenhum restaurante disponível para a sua conta no momento.
+              </div>
+            )
           ) : tab === 'agenda' ? (
             <AgendaView
               year={year}
@@ -483,12 +641,15 @@ function WorkspaceApp() {
               onSelectRestaurant={setSelectedRestaurantId}
               slots={monthlySlots}
               allBookings={bookings}
+              canEdit={canEditAgenda}
               onEditSlot={(slot) => {
+                if (!canEditAgenda) return;
                 setEditingSlot(slot);
                 setIsAddingExtraDate(false);
                 setBookingModalOpen(true);
               }}
               onAddExtraDate={() => {
+                if (!canEditAgenda) return;
                 setEditingSlot(null);
                 setIsAddingExtraDate(true);
                 setBookingModalOpen(true);
@@ -504,7 +665,7 @@ function WorkspaceApp() {
                 setTab('agenda');
               }}
             />
-          ) : tab === 'restaurantes' ? (
+          ) : tab === 'restaurantes' && isAdmin ? (
             <RestaurantsView
               year={year}
               restaurants={restaurants}
@@ -517,7 +678,7 @@ function WorkspaceApp() {
                 setTab('agenda');
               }}
             />
-          ) : (
+          ) : tab === 'artistas' && isAdmin ? (
             <ArtistsView
               year={year}
               artists={artists}
@@ -526,24 +687,33 @@ function WorkspaceApp() {
               onUpdate={handleUpdateArtist}
               onDelete={handleDeleteArtist}
             />
-          )}
+          ) : tab === 'acessos' && isAdmin ? (
+            <AccessView
+              grants={grants}
+              restaurants={restaurants}
+              onSave={handleSaveAccessGrant}
+              onDelete={handleDeleteAccessGrant}
+            />
+          ) : null}
         </main>
       </div>
 
       {/* Modals */}
-      <BookingModal
-        open={bookingModalOpen}
-        onClose={() => setBookingModalOpen(false)}
-        slot={editingSlot}
-        isAddingExtraDate={isAddingExtraDate}
-        defaultRestaurantId={selectedRestaurantId}
-        defaultMonthKey={monthKey}
-        restaurants={restaurants}
-        artists={artists}
-        allBookings={bookings}
-        onSave={handleSaveBooking}
-        onDelete={handleDeleteBooking}
-      />
+      {canEditAgenda && (
+        <BookingModal
+          open={bookingModalOpen}
+          onClose={() => setBookingModalOpen(false)}
+          slot={editingSlot}
+          isAddingExtraDate={isAddingExtraDate}
+          defaultRestaurantId={selectedRestaurantId}
+          defaultMonthKey={monthKey}
+          restaurants={restaurants}
+          artists={isAdmin ? artists : []}
+          allBookings={bookings}
+          onSave={handleSaveBooking}
+          onDelete={handleDeleteBooking}
+        />
+      )}
 
       <ExportModal
         open={exportOpen}

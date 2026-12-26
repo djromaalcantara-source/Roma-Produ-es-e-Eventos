@@ -2,12 +2,12 @@
   "entities": {
     "Restaurant": {
       "title": "Restaurant",
-      "description": "Restaurante ou bar com agenda de música ao vivo gerenciada pelo usuário.",
+      "description": "Restaurante ou bar com agenda de música ao vivo gerenciada pela conta principal.",
       "type": "object",
       "properties": {
         "ownerId": {
           "type": "string",
-          "description": "UID do usuário dono do registro.",
+          "description": "UID da conta principal dona do registro.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -91,12 +91,12 @@
     },
     "Artist": {
       "title": "Artist",
-      "description": "Artista, banda ou DJ cadastrado para agendamento.",
+      "description": "Artista, banda ou DJ cadastrado exclusivamente pela conta principal.",
       "type": "object",
       "properties": {
         "ownerId": {
           "type": "string",
-          "description": "UID do usuário dono do registro.",
+          "description": "UID da conta principal dona do registro.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -173,7 +173,7 @@
       "properties": {
         "ownerId": {
           "type": "string",
-          "description": "UID do usuário dono do registro.",
+          "description": "UID da conta principal dona do restaurante.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
@@ -268,20 +268,81 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AccessGrant": {
+      "title": "AccessGrant",
+      "description": "Permissão individual concedida pela conta principal a um e-mail Google específico, restrita aos restaurantes selecionados.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "E-mail Google autorizado (em minúsculas).",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nome ou identificação da pessoa autorizada.",
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "description": "Nível de permissão nos restaurantes autorizados.",
+          "enum": ["viewer", "editor"]
+        },
+        "restaurantIds": {
+          "type": "array",
+          "description": "Lista de IDs de restaurantes liberados para esta conta (máx. 50)."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica se o acesso está ativo ou bloqueado."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Observação interna sobre a liberação.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "role",
+        "restaurantIds",
+        "active",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/restaurants/{restaurantId}": {
       "schema": { "$ref": "#/entities/Restaurant" },
-      "description": "Restaurantes cadastrados pelo usuário com dias padrão de música ao vivo."
+      "description": "Restaurantes gerenciados pela conta principal, visíveis apenas para contas com permissão explícita."
     },
     "/artists/{artistId}": {
       "schema": { "$ref": "#/entities/Artist" },
-      "description": "Catálogo privado de artistas, contatos e chaves PIX do usuário."
+      "description": "Catálogo privado de artistas, contatos e chaves PIX (exclusivo da conta principal)."
     },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
       "description": "Shows agendados, cachês e observações por data e restaurante."
+    },
+    "/accessGrants/{emailKey}": {
+      "schema": { "$ref": "#/entities/AccessGrant" },
+      "description": "Lista de contas Google liberadas pela conta principal e quais restaurantes cada uma pode acessar."
     }
   }
 }

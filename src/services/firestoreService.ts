@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -12,7 +13,15 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Artist, ArtistFormation, Booking, Restaurant, VenueImageKey } from '../types';
+import {
+  AccessGrant,
+  AccessRole,
+  Artist,
+  ArtistFormation,
+  Booking,
+  Restaurant,
+  VenueImageKey,
+} from '../types';
 
 function clampString(val: string, max: number): string {
   return String(val ?? '').trim().slice(0, max);
@@ -36,6 +45,114 @@ function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${rand}`;
 }
 
+export function normalizeEmail(email: string): string {
+  return String(email ?? '').trim().toLowerCase();
+}
+
+export function isValidEmail(email: string): boolean {
+  const e = normalizeEmail(email);
+  return (
+    e.length >= 5 &&
+    e.length <= 128 &&
+    /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(e) &&
+    !e.includes('..')
+  );
+}
+
+/**
+ * Checks whether a non-admin Google account has an explicit active access grant.
+ */
+export async function fetchMyAccessGrant(email: string): Promise<AccessGrant | null> {
+  const normalized = normalizeEmail(email);
+  if (!isValidEmail(normalized)) return null;
+  const path = `accessGrants/${normalized}`;
+  try {
+    const snap = await getDoc(doc(db, 'accessGrants', normalized));
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...(snap.data() as Omit<AccessGrant, 'id'>) };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function fetchAllAccessGrants(): Promise<AccessGrant[]> {
+  const path = 'accessGrants';
+  try {
+    const q = query(collection(db, path), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<AccessGrant, 'id'>) }))
+      .sort((a, b) => a.email.localeCompare(b.email, 'pt-BR'));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export interface AccessGrantInput {
+  email: string;
+  displayName: string;
+  role: AccessRole;
+  restaurantIds: string[];
+  active: boolean;
+  notes: string;
+}
+
+export async function saveAccessGrant(
+  existingId: string | null,
+  input: AccessGrantInput
+): Promise<string> {
+  const normalized = normalizeEmail(input.email);
+  if (!isValidEmail(normalized)) {
+    throw new Error('E-mail inválido.');
+  }
+  const safeIds = Array.from(
+    new Set(input.restaurantIds.filter((id) => typeof id === 'string' && id.length >= 1 && id.length <= 128))
+  ).slice(0, 50);
+
+  if (existingId) {
+    const path = `accessGrants/${existingId}`;
+    try {
+      await updateDoc(doc(db, 'accessGrants', existingId), {
+        displayName: clampString(input.displayName, 80),
+        role: input.role === 'editor' ? 'editor' : 'viewer',
+        restaurantIds: safeIds,
+        active: Boolean(input.active),
+        notes: clampString(input.notes, 300),
+        updatedAt: serverTimestamp(),
+      });
+      return existingId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  } else {
+    const path = `accessGrants/${normalized}`;
+    try {
+      await setDoc(doc(db, 'accessGrants', normalized), {
+        email: normalized,
+        displayName: clampString(input.displayName, 80),
+        role: input.role === 'editor' ? 'editor' : 'viewer',
+        restaurantIds: safeIds,
+        active: Boolean(input.active),
+        notes: clampString(input.notes, 300),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return normalized;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function deleteAccessGrant(emailKey: string): Promise<void> {
+  const path = `accessGrants/${emailKey}`;
+  try {
+    await deleteDoc(doc(db, 'accessGrants', emailKey));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function fetchRestaurants(uid: string): Promise<Restaurant[]> {
   const path = 'restaurants';
   try {
@@ -47,6 +164,29 @@ export async function fetchRestaurants(uid: string): Promise<Restaurant[]> {
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
+}
+
+/**
+ * Fetches only the specific restaurant documents granted to an invited user.
+ */
+export async function fetchRestaurantsByIds(restaurantIds: string[]): Promise<Restaurant[]> {
+  const uniqueIds = Array.from(new Set(restaurantIds.filter(Boolean))).slice(0, 50);
+  if (uniqueIds.length === 0) return [];
+  const results = await Promise.all(
+    uniqueIds.map(async (id) => {
+      const path = `restaurants/${id}`;
+      try {
+        const snap = await getDoc(doc(db, 'restaurants', id));
+        if (!snap.exists()) return null;
+        return { id: snap.id, ...(snap.data() as Omit<Restaurant, 'id'>) } as Restaurant;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    })
+  );
+  return results
+    .filter((r): r is Restaurant => r !== null)
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 export async function fetchArtists(uid: string): Promise<Artist[]> {
@@ -81,7 +221,36 @@ export async function fetchBookingsForYear(uid: string, year: number): Promise<B
 }
 
 /**
- * Seeds only the 2 starter restaurant docs (Bombar and Vilarejo) via explicit user action.
+ * Fetches bookings for a year scoped strictly to each granted restaurantId.
+ */
+export async function fetchBookingsForRestaurants(
+  restaurantIds: string[],
+  year: number
+): Promise<Booking[]> {
+  const uniqueIds = Array.from(new Set(restaurantIds.filter(Boolean))).slice(0, 50);
+  if (uniqueIds.length === 0) return [];
+  const lists = await Promise.all(
+    uniqueIds.map(async (restId) => {
+      const path = 'bookings';
+      try {
+        const q = query(
+          collection(db, path),
+          where('restaurantId', '==', restId),
+          where('year', '==', year),
+          limit(400)
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Booking, 'id'>) }));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    })
+  );
+  return lists.flat().sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Seeds only the 2 starter restaurant docs (Bombar and Vilarejo) via explicit admin action.
  * Both have defaultDays: [5, 6] (Sexta e Sábado) which pre-establishes the entire year 2027.
  */
 export async function seedInitialVenues(uid: string): Promise<void> {
@@ -195,7 +364,6 @@ export async function updateRestaurant(id: string, input: RestaurantInput): Prom
 export async function deleteRestaurant(uid: string, restaurantId: string): Promise<void> {
   const path = `restaurants/${restaurantId}`;
   try {
-    // Clean up associated bookings in the same user scope
     const bookingsSnap = await getDocs(
       query(
         collection(db, 'bookings'),
@@ -293,7 +461,7 @@ export interface BookingInput {
 }
 
 export async function saveBooking(
-  uid: string,
+  ownerUid: string,
   existingId: string | null,
   input: BookingInput
 ): Promise<string> {
@@ -324,7 +492,7 @@ export async function saveBooking(
     const path = `bookings/${safeId}`;
     try {
       await setDoc(doc(db, 'bookings', safeId), {
-        ownerId: uid,
+        ownerId: ownerUid,
         restaurantId: input.restaurantId,
         artistId: safeArtistId.slice(0, 128),
         artistName: input.isCanceled ? '' : clampString(input.artistName, 80),

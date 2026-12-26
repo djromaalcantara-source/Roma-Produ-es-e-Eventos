@@ -35,6 +35,7 @@ interface AgendaViewProps {
   allBookings: Booking[];
   onEditSlot: (slot: AgendaSlot) => void;
   onAddExtraDate: () => void;
+  canEdit?: boolean;
 }
 
 export function AgendaView({
@@ -49,6 +50,7 @@ export function AgendaView({
   allBookings,
   onEditSlot,
   onAddExtraDate,
+  canEdit = true,
 }: AgendaViewProps) {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'venues'>('table');
@@ -265,14 +267,16 @@ export function AgendaView({
               ? 'Tente limpar a busca para ver todas as sextas e sábados deste mês.'
               : 'Este restaurante ainda não possui dias fixos configurados ou datas extras neste mês.'}
           </p>
-          <button
-            type="button"
-            onClick={search ? () => setSearch('') : onAddExtraDate}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            {search ? 'Limpar busca' : 'Adicionar data extra'}
-          </button>
+          {(search || canEdit) && (
+            <button
+              type="button"
+              onClick={search ? () => setSearch('') : onAddExtraDate}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {!search && <Plus className="w-4 h-4" />}
+              {search ? 'Limpar busca' : 'Adicionar data extra'}
+            </button>
+          )}
         </div>
       ) : viewMode === 'table' ? (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -285,7 +289,9 @@ export function AgendaView({
                   <th className="py-3 px-4">Artista</th>
                   <th className="py-3 px-4 hidden md:table-cell">Estilo</th>
                   <th className="py-3 px-4 text-right whitespace-nowrap">Cachê</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap print:hidden">Ação</th>
+                  {canEdit && (
+                    <th className="py-3 px-4 text-right whitespace-nowrap print:hidden">Ação</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -308,8 +314,10 @@ export function AgendaView({
                   return (
                     <tr
                       key={slot.key}
-                      onClick={() => onEditSlot(slot)}
-                      className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                      onClick={canEdit ? () => onEditSlot(slot) : undefined}
+                      className={`transition-colors group ${
+                        canEdit ? 'hover:bg-slate-50/90 cursor-pointer' : ''
+                      }`}
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-mono text-sm font-medium text-slate-900 tabular-nums">
@@ -383,11 +391,13 @@ export function AgendaView({
                         )}
                       </td>
 
-                      <td className="py-3 px-4 text-right whitespace-nowrap print:hidden">
-                        <span className="text-xs font-medium text-slate-600 group-hover:text-slate-900 underline-offset-2 group-hover:underline">
-                          {isCanceled || hasArtist ? 'Editar' : 'Agendar'}
-                        </span>
-                      </td>
+                      {canEdit && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap print:hidden">
+                          <span className="text-xs font-medium text-slate-600 group-hover:text-slate-900 underline-offset-2 group-hover:underline">
+                            {isCanceled || hasArtist ? 'Editar' : 'Agendar'}
+                          </span>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -402,7 +412,7 @@ export function AgendaView({
                       filteredSlots.reduce((acc, s) => acc + getBookingTotal(s.booking), 0)
                     )}
                   </td>
-                  <td className="print:hidden" />
+                  {canEdit && <td className="print:hidden" />}
                 </tr>
               </tfoot>
             </table>
@@ -442,8 +452,11 @@ export function AgendaView({
                     <button
                       key={slot.key}
                       type="button"
-                      onClick={() => onEditSlot(slot)}
-                      className="w-full px-5 py-3 flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                      disabled={!canEdit}
+                      onClick={canEdit ? () => onEditSlot(slot) : undefined}
+                      className={`w-full px-5 py-3 flex items-center justify-between gap-4 transition-colors text-left ${
+                        canEdit ? 'hover:bg-slate-50 cursor-pointer' : 'cursor-default'
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">

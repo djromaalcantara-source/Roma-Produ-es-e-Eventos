@@ -64,7 +64,28 @@ export interface AgendaSlot {
   booking: Booking | null;
 }
 
-export type AppTab = 'agenda' | 'resumo' | 'restaurantes' | 'artistas';
+export type AppTab = 'agenda' | 'resumo' | 'restaurantes' | 'artistas' | 'acessos';
+
+export type AccessRole = 'viewer' | 'editor';
+
+export interface AccessGrant {
+  id: string; // normalized lowercase email
+  email: string;
+  displayName: string;
+  role: AccessRole;
+  restaurantIds: string[];
+  active: boolean;
+  notes: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export const MASTER_ADMIN_EMAIL = 'djromaalcantara@gmail.com';
+
+export const ACCESS_ROLE_LABELS: Record<AccessRole, string> = {
+  viewer: 'Somente visualizar',
+  editor: 'Visualizar e editar agenda',
+};
 
 export const WEEKDAYS_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
 export const WEEKDAYS_FULL = [
