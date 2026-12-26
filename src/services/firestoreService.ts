@@ -361,7 +361,59 @@ export async function updateRestaurant(id: string, input: RestaurantInput): Prom
   }
 }
 
-export async function deleteRestaurant(uid: string, restaurantId: string): Promise<void> {
+export async function fetchRestaurantPhotos(uid: string): Promise<Record<string, string>> {
+  const path = 'restaurantPhotos';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(50));
+    const snap = await getDocs(q);
+    const map: Record<string, string> = {};
+    snap.docs.forEach((d) => {
+      const data = d.data() as { restaurantId?: string; dataUrl?: string };
+      if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/')) {
+        map[d.id] = data.dataUrl;
+      }
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveRestaurantPhoto(
+  uid: string,
+  restaurantId: string,
+  dataUrl: string
+): Promise<void> {
+  if (!dataUrl.startsWith('data:image/') || dataUrl.length < 30 || dataUrl.length > 450000) {
+    throw new Error('Imagem inválida ou acima do limite permitido.');
+  }
+  const path = `restaurantPhotos/${restaurantId}`;
+  try {
+    await setDoc(doc(db, 'restaurantPhotos', restaurantId), {
+      restaurantId,
+      ownerId: uid,
+      dataUrl,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteRestaurantPhoto(restaurantId: string): Promise<void> {
+  const path = `restaurantPhotos/${restaurantId}`;
+  try {
+    await deleteDoc(doc(db, 'restaurantPhotos', restaurantId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteRestaurant(
+  uid: string,
+  restaurantId: string,
+  hasCustomPhoto = false
+): Promise<void> {
   const path = `restaurants/${restaurantId}`;
   try {
     const bookingsSnap = await getDocs(
@@ -374,6 +426,9 @@ export async function deleteRestaurant(uid: string, restaurantId: string): Promi
     );
     const batch = writeBatch(db);
     bookingsSnap.docs.forEach((bDoc) => batch.delete(bDoc.ref));
+    if (hasCustomPhoto) {
+      batch.delete(doc(db, 'restaurantPhotos', restaurantId));
+    }
     batch.delete(doc(db, 'restaurants', restaurantId));
     await batch.commit();
   } catch (err) {

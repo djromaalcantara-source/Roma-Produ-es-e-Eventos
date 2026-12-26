@@ -1,5 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { CalendarDays, Edit2, Music2, Phone, Plus, Trash2, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  CalendarDays,
+  Edit2,
+  ImagePlus,
+  Music2,
+  Phone,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   Booking,
   Restaurant,
@@ -14,13 +24,20 @@ import {
   formatDaysLabel,
   getBookingTotal,
 } from '../utils/dates';
+import { compressImageFile } from '../utils/imageUpload';
+
+export type PhotoChange =
+  | { type: 'keep' }
+  | { type: 'set'; dataUrl: string }
+  | { type: 'reset' };
 
 interface RestaurantsViewProps {
   year: number;
   restaurants: Restaurant[];
   bookings: Booking[];
-  onCreate: (input: RestaurantInput) => Promise<void>;
-  onUpdate: (id: string, input: RestaurantInput) => Promise<void>;
+  photos: Record<string, string>;
+  onCreate: (input: RestaurantInput, photoDataUrl?: string | null) => Promise<void>;
+  onUpdate: (id: string, input: RestaurantInput, photoChange: PhotoChange) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onOpenVenueAgenda: (id: string) => void;
 }
@@ -50,6 +67,7 @@ export function RestaurantsView({
   year,
   restaurants,
   bookings,
+  photos,
   onCreate,
   onUpdate,
   onDelete,
@@ -59,10 +77,13 @@ export function RestaurantsView({
   const [editing, setEditing] = useState<Restaurant | null>(null);
   const [form, setForm] = useState<RestaurantInput>(EMPTY_FORM);
   const [feeText, setFeeText] = useState('');
+  const [photoChange, setPhotoChange] = useState<PhotoChange>({ type: 'keep' });
+  const [processingPhoto, setProcessingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const statsByVenue = useMemo(() => {
     const map = new Map<string, { spend: number; shows: number }>();
@@ -87,6 +108,8 @@ export function RestaurantsView({
       accentColor: VENUE_ACCENT_OPTIONS[restaurants.length % VENUE_ACCENT_OPTIONS.length].hex,
     });
     setFeeText('');
+    setPhotoChange({ type: 'keep' });
+    setProcessingPhoto(false);
     setError('');
     setConfirmDeleteId(null);
     setModalOpen(true);
@@ -107,9 +130,29 @@ export function RestaurantsView({
       active: rest.active,
     });
     setFeeText(rest.defaultFee > 0 ? String(rest.defaultFee) : '');
+    setPhotoChange({ type: 'keep' });
+    setProcessingPhoto(false);
     setError('');
     setConfirmDeleteId(null);
     setModalOpen(true);
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setProcessingPhoto(true);
+    try {
+      const dataUrl = await compressImageFile(file);
+      setPhotoChange({ type: 'set', dataUrl });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Não foi possível carregar esta foto.';
+      setError(msg);
+    } finally {
+      setProcessingPhoto(false);
+    }
   };
 
   const toggleDay = (day: number) => {
@@ -141,9 +184,20 @@ export function RestaurantsView({
     try {
       const payload: RestaurantInput = { ...form, defaultFee: parsedFee };
       if (editing) {
-        await onUpdate(editing.id, payload);
+        await onUpdate(editing.id, payload, photoChange);
+        if (photoChange.type !== 'keep') {
+          setBrokenImages((prev) => {
+            if (!prev[editing.id]) return prev;
+            const next = { ...prev };
+            delete next[editing.id];
+            return next;
+          });
+        }
       } else {
-        await onCreate(payload);
+        await onCreate(
+          payload,
+          photoChange.type === 'set' ? photoChange.dataUrl : null
+        );
       }
       setModalOpen(false);
     } catch (err) {
@@ -189,7 +243,11 @@ export function RestaurantsView({
         {restaurants.map((rest) => {
           const annualSlots = countAnnualDefaultDates(year, rest.defaultDays);
           const stat = statsByVenue.get(rest.id) || { spend: 0, shows: 0 };
-          const imgPath = !brokenImages[rest.id] ? IMAGE_PATHS[rest.imageKey] || DEFAULT_VENUE_PHOTO : null;
+          const customPhoto = photos[rest.id];
+          const hasCustomPhoto = Boolean(customPhoto);
+          const imgPath = !brokenImages[rest.id]
+            ? customPhoto || IMAGE_PATHS[rest.imageKey] || DEFAULT_VENUE_PHOTO
+            : null;
 
           return (
             <article
@@ -200,12 +258,14 @@ export function RestaurantsView({
                 {imgPath ? (
                   <img
                     src={imgPath}
-                    alt={`Apresentação de música ao vivo em ${rest.name}`}
+                    alt={`Foto de ${rest.name}`}
                     referrerPolicy="no-referrer"
                     onError={() =>
                       setBrokenImages((prev) => ({ ...prev, [rest.id]: true }))
                     }
-                    className="w-full h-full object-cover object-[42%_22%]"
+                    className={`w-full h-full object-cover ${
+                      hasCustomPhoto ? 'object-center' : 'object-[42%_22%]'
+                    }`}
                   />
                 ) : (
                   <div
@@ -329,6 +389,63 @@ export function RestaurantsView({
                   {error}
                 </div>
               )}
+
+              {(() => {
+                const existingCustom = editing ? photos[editing.id] : undefined;
+                const previewSrc =
+                  photoChange.type === 'set'
+                    ? photoChange.dataUrl
+                    : photoChange.type === 'reset'
+                    ? DEFAULT_VENUE_PHOTO
+                    : existingCustom || DEFAULT_VENUE_PHOTO;
+                const isCustomPreview =
+                  photoChange.type === 'set' ||
+                  (photoChange.type === 'keep' && Boolean(existingCustom));
+
+                return (
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-slate-700">
+                      Foto do restaurante
+                    </span>
+                    <div className="relative h-36 rounded-lg overflow-hidden bg-slate-900 border border-slate-200">
+                      <img
+                        src={previewSrc}
+                        alt="Pré-visualização do restaurante"
+                        className={`w-full h-full object-cover ${
+                          isCustomPreview ? 'object-center' : 'object-[42%_22%]'
+                        }`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        {processingPhoto ? 'Ajustando foto...' : 'Enviar foto do celular'}
+                        <input
+                          ref={photoInputRef}
+                          type="file"
+                          accept="image/*"
+                          disabled={processingPhoto || saving}
+                          onChange={handlePhotoSelect}
+                          className="sr-only"
+                        />
+                      </label>
+                      {isCustomPreview && (
+                        <button
+                          type="button"
+                          disabled={processingPhoto || saving}
+                          onClick={() =>
+                            setPhotoChange(editing && existingCustom ? { type: 'reset' } : { type: 'keep' })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Usar foto padrão
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
@@ -534,7 +651,7 @@ export function RestaurantsView({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || processingPhoto}
                   className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {saving ? 'Salvando...' : 'Salvar'}

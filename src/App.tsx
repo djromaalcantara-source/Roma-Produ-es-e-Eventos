@@ -29,17 +29,20 @@ import {
   deleteArtist,
   deleteBooking,
   deleteRestaurant,
+  deleteRestaurantPhoto,
   fetchAllAccessGrants,
   fetchArtists,
   fetchBookingsForRestaurants,
   fetchBookingsForYear,
   fetchMyAccessGrant,
+  fetchRestaurantPhotos,
   fetchRestaurants,
   fetchRestaurantsByIds,
   normalizeEmail,
   RestaurantInput,
   saveAccessGrant,
   saveBooking,
+  saveRestaurantPhoto,
   seedInitialVenues,
   updateArtist,
   updateRestaurant,
@@ -50,7 +53,7 @@ import { AuthGate } from './components/AuthGate';
 import { AccessDenied } from './components/AccessDenied';
 import { AgendaView } from './components/AgendaView';
 import { SummaryView } from './components/SummaryView';
-import { RestaurantsView } from './components/RestaurantsView';
+import { PhotoChange, RestaurantsView } from './components/RestaurantsView';
 import { ArtistsView } from './components/ArtistsView';
 import { AccessView } from './components/AccessView';
 import { BookingModal } from './components/BookingModal';
@@ -87,6 +90,7 @@ function WorkspaceApp() {
   const [selectedRestaurantId, setSelectedRestaurantId] = useState('all');
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [restaurantPhotos, setRestaurantPhotos] = useState<Record<string, string>>({});
   const [artists, setArtists] = useState<Artist[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [grants, setGrants] = useState<AccessGrant[]>([]);
@@ -125,6 +129,7 @@ function WorkspaceApp() {
     if (!user) {
       setAccess({ status: 'checking' });
       setRestaurants([]);
+      setRestaurantPhotos({});
       setArtists([]);
       setBookings([]);
       setGrants([]);
@@ -169,16 +174,18 @@ function WorkspaceApp() {
       if (currentAccess.status === 'admin') {
         setDataLoading(true);
         try {
-          const [rList, aList, bList, gList] = await Promise.all([
+          const [rList, aList, bList, gList, pMap] = await Promise.all([
             fetchRestaurants(currentUser.uid),
             fetchArtists(currentUser.uid),
             fetchBookingsForYear(currentUser.uid, targetYear),
             fetchAllAccessGrants(),
+            fetchRestaurantPhotos(currentUser.uid),
           ]);
           setRestaurants(rList);
           setArtists(aList);
           setBookings(bList);
           setGrants(gList);
+          setRestaurantPhotos(pMap);
         } finally {
           setDataLoading(false);
         }
@@ -306,17 +313,39 @@ function WorkspaceApp() {
     showToast('Data liberada.');
   };
 
-  const handleCreateRestaurant = async (input: RestaurantInput) => {
+  const handleCreateRestaurant = async (
+    input: RestaurantInput,
+    photoDataUrl?: string | null
+  ) => {
     if (!user || !isAdmin) return;
-    await createRestaurant(user.uid, input);
+    const newId = await createRestaurant(user.uid, input);
+    if (photoDataUrl) {
+      await saveRestaurantPhoto(user.uid, newId, photoDataUrl);
+      setRestaurantPhotos((prev) => ({ ...prev, [newId]: photoDataUrl }));
+    }
     const updated = await fetchRestaurants(user.uid);
     setRestaurants(updated);
     showToast('Restaurante cadastrado.');
   };
 
-  const handleUpdateRestaurant = async (id: string, input: RestaurantInput) => {
+  const handleUpdateRestaurant = async (
+    id: string,
+    input: RestaurantInput,
+    photoChange: PhotoChange
+  ) => {
     if (!user || !isAdmin) return;
     await updateRestaurant(id, input);
+    if (photoChange.type === 'set') {
+      await saveRestaurantPhoto(user.uid, id, photoChange.dataUrl);
+      setRestaurantPhotos((prev) => ({ ...prev, [id]: photoChange.dataUrl }));
+    } else if (photoChange.type === 'reset' && restaurantPhotos[id]) {
+      await deleteRestaurantPhoto(id);
+      setRestaurantPhotos((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     const updated = await fetchRestaurants(user.uid);
     setRestaurants(updated);
     showToast('Restaurante atualizado.');
@@ -324,13 +353,21 @@ function WorkspaceApp() {
 
   const handleDeleteRestaurant = async (id: string) => {
     if (!user || !isAdmin) return;
-    await deleteRestaurant(user.uid, id);
+    const hasCustomPhoto = Boolean(restaurantPhotos[id]);
+    await deleteRestaurant(user.uid, id, hasCustomPhoto);
     const [rList, bList] = await Promise.all([
       fetchRestaurants(user.uid),
       fetchBookingsForYear(user.uid, year),
     ]);
     setRestaurants(rList);
     setBookings(bList);
+    if (hasCustomPhoto) {
+      setRestaurantPhotos((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     if (selectedRestaurantId === id) setSelectedRestaurantId('all');
     showToast('Restaurante removido.');
   };
@@ -670,6 +707,7 @@ function WorkspaceApp() {
               year={year}
               restaurants={restaurants}
               bookings={bookings}
+              photos={restaurantPhotos}
               onCreate={handleCreateRestaurant}
               onUpdate={handleUpdateRestaurant}
               onDelete={handleDeleteRestaurant}

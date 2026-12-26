@@ -325,6 +325,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RestaurantPhoto": {
+      "title": "RestaurantPhoto",
+      "description": "Foto de capa compactada enviada para representar um restaurante.",
+      "type": "object",
+      "properties": {
+        "restaurantId": {
+          "type": "string",
+          "description": "ID do restaurante dono da foto.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID da conta principal.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Imagem JPEG/WebP compactada em base64 (máx. 450 KB).",
+          "minLength": 30,
+          "maxLength": 450000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": ["restaurantId", "ownerId", "dataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -343,6 +376,10 @@
     "/accessGrants/{emailKey}": {
       "schema": { "$ref": "#/entities/AccessGrant" },
       "description": "Lista de contas Google liberadas pela conta principal e quais restaurantes cada uma pode acessar."
+    },
+    "/restaurantPhotos/{restaurantId}": {
+      "schema": { "$ref": "#/entities/RestaurantPhoto" },
+      "description": "Foto de capa personalizada (compactada) de cada restaurante."
     }
   }
 }

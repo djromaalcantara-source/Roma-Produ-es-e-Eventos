@@ -130,6 +130,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: RestaurantPhoto (compressed image <= 450KB)
+    function isValidRestaurantPhoto(data, restId) {
+      return data.keys().hasAll(['restaurantId', 'ownerId', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['restaurantId', 'ownerId', 'dataUrl', 'updatedAt'])
+        && isValidId(data.restaurantId)
+        && data.restaurantId == restId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 30
+        && data.dataUrl.size() <= 450000
+        && data.dataUrl[0:11] == 'data:image/'
+        && data.updatedAt is timestamp;
+    }
+
     // Validation blueprint: Artist (private PII — master admin only)
     function isValidArtist(data) {
       return data.keys().hasAll([
@@ -341,6 +356,33 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidId(bookingId)
         && canEditRestaurantBookings(existing().restaurantId);
+    }
+
+    // Restaurant custom photos (stored separately so restaurant queries stay lightweight)
+    match /restaurantPhotos/{restaurantId} {
+      allow get: if isValidId(restaurantId) && canReadRestaurant(restaurantId);
+
+      allow list: if isAdmin() && existing().ownerId == request.auth.uid;
+
+      allow create: if isAdmin()
+        && isValidId(restaurantId)
+        && isValidRestaurantPhoto(incoming(), restaurantId)
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerId == request.auth.uid;
+
+      allow update: if isAdmin()
+        && isValidId(restaurantId)
+        && isValidRestaurantPhoto(incoming(), restaurantId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
+
+      allow delete: if isAdmin()
+        && isValidId(restaurantId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }
