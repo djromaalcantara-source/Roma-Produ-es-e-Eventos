@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Restaurante ou bar com agenda de música ao vivo gerenciada pelo usuário.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário dono do registro.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome do restaurante.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "neighborhood": {
+          "type": "string",
+          "description": "Bairro ou região.",
+          "maxLength": 80
+        },
+        "contactName": {
+          "type": "string",
+          "description": "Nome do responsável no restaurante.",
+          "maxLength": 80
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "Telefone ou WhatsApp do responsável.",
+          "maxLength": 30
+        },
+        "defaultDays": {
+          "type": "array",
+          "description": "Dias da semana padrão com música ao vivo (0=Dom a 6=Sáb)."
+        },
+        "defaultFee": {
+          "type": "number",
+          "description": "Cachê base sugerido em reais."
+        },
+        "accentColor": {
+          "type": "string",
+          "description": "Cor hexadecimal de identificação na agenda.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[a-fA-F0-9]{6}$"
+        },
+        "imageKey": {
+          "type": "string",
+          "description": "Chave de imagem do card do restaurante.",
+          "enum": ["bombar", "vilarejo", "custom"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Observações sobre som, palco ou regras da casa.",
+          "maxLength": 500
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Indica se o restaurante está ativo na programação."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "neighborhood",
+        "contactName",
+        "contactPhone",
+        "defaultDays",
+        "defaultFee",
+        "accentColor",
+        "imageKey",
+        "notes",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Artist": {
+      "title": "Artist",
+      "description": "Artista, banda ou DJ cadastrado para agendamento.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário dono do registro.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome artístico.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "genre": {
+          "type": "string",
+          "description": "Estilo musical principal.",
+          "maxLength": 60
+        },
+        "formation": {
+          "type": "string",
+          "description": "Formato da apresentação.",
+          "enum": ["solo", "duo", "trio", "banda", "dj"]
+        },
+        "defaultFee": {
+          "type": "number",
+          "description": "Cachê padrão do artista em reais."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Telefone ou WhatsApp do artista.",
+          "maxLength": 30
+        },
+        "pixKey": {
+          "type": "string",
+          "description": "Chave PIX para pagamento.",
+          "maxLength": 120
+        },
+        "instagram": {
+          "type": "string",
+          "description": "Usuário do Instagram.",
+          "maxLength": 60
+        },
+        "notes": {
+          "type": "string",
+          "description": "Observações sobre repertório ou equipamento.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "genre",
+        "formation",
+        "defaultFee",
+        "phone",
+        "pixKey",
+        "instagram",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Apresentação agendada (ou marcada sem música) em um restaurante e data específicos.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário dono do registro.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "description": "ID do restaurante vinculado.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "artistId": {
+          "type": "string",
+          "description": "ID do artista cadastrado (vazio se avulso).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Nome do artista exibido na agenda.",
+          "maxLength": 80
+        },
+        "genre": {
+          "type": "string",
+          "description": "Estilo musical do show.",
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "description": "Data do show (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Chave de agrupamento mensal (YYYY-MM).",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Ano do show (2024 a 2035)."
+        },
+        "fee": {
+          "type": "number",
+          "description": "Valor do cachê em reais."
+        },
+        "extraCost": {
+          "type": "number",
+          "description": "Custos adicionais (som, transporte, etc.) em reais."
+        },
+        "isCanceled": {
+          "type": "boolean",
+          "description": "Indica se a data fixa foi marcada como sem música."
+        },
+        "isExtraDate": {
+          "type": "boolean",
+          "description": "Indica se foi criada fora dos dias fixos do restaurante."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Observações do show.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "restaurantId",
+        "artistId",
+        "artistName",
+        "genre",
+        "date",
+        "monthKey",
+        "year",
+        "fee",
+        "extraCost",
+        "isCanceled",
+        "isExtraDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Restaurantes cadastrados pelo usuário com dias padrão de música ao vivo."
+    },
+    "/artists/{artistId}": {
+      "schema": { "$ref": "#/entities/Artist" },
+      "description": "Catálogo privado de artistas, contatos e chaves PIX do usuário."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Shows agendados, cachês e observações por data e restaurante."
+    }
+  }
+}

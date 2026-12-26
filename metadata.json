@@ -1,0 +1,6 @@
+{
+  "name": "Palco & Agenda",
+  "description": "Gestão de agenda musical, cachês, horários e gastos mensais para restaurantes como Bombar e Vilarejo em 2027.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

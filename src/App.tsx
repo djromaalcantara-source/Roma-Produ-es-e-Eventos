@@ -1,0 +1,576 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  BarChart3,
+  CalendarDays,
+  Download,
+  LogOut,
+  Plus,
+  Store,
+  Users,
+} from 'lucide-react';
+import { auth, googleProvider } from './firebase';
+import {
+  AgendaSlot,
+  AppTab,
+  Artist,
+  Booking,
+  Restaurant,
+} from './types';
+import {
+  ArtistInput,
+  createArtist,
+  createRestaurant,
+  deleteArtist,
+  deleteBooking,
+  deleteRestaurant,
+  fetchArtists,
+  fetchBookingsForYear,
+  fetchRestaurants,
+  RestaurantInput,
+  saveBooking,
+  seedInitialVenues,
+  updateArtist,
+  updateRestaurant,
+} from './services/firestoreService';
+import { buildMonthlySlots, formatMonthKey, formatMonthTitle } from './utils/dates';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthGate } from './components/AuthGate';
+import { AgendaView } from './components/AgendaView';
+import { SummaryView } from './components/SummaryView';
+import { RestaurantsView } from './components/RestaurantsView';
+import { ArtistsView } from './components/ArtistsView';
+import { BookingModal } from './components/BookingModal';
+import { ExportModal } from './components/ExportModal';
+import { RomaLogo } from './components/RomaLogo';
+
+const NAV_ITEMS: { id: AppTab; label: string; icon: typeof CalendarDays }[] = [
+  { id: 'agenda', label: 'Agenda', icon: CalendarDays },
+  { id: 'resumo', label: 'Gastos Mensais', icon: BarChart3 },
+  { id: 'restaurantes', label: 'Restaurantes', icon: Store },
+  { id: 'artistas', label: 'Artistas', icon: Users },
+];
+
+function WorkspaceApp() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  const [tab, setTab] = useState<AppTab>('agenda');
+  const [year, setYear] = useState(2027);
+  const [monthIndex, setMonthIndex] = useState(0); // Janeiro 2027
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState('all');
+
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [artists, setArtists] = useState<Artist[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [editingSlot, setEditingSlot] = useState<AgendaSlot | null>(null);
+  const [bookingModalOpen, setBookingModalOpen] = useState(false);
+  const [isAddingExtraDate, setIsAddingExtraDate] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (current) => {
+      setUser(current);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const loadAllData = useCallback(async (uid: string, targetYear: number) => {
+    setDataLoading(true);
+    try {
+      const [rList, aList, bList] = await Promise.all([
+        fetchRestaurants(uid),
+        fetchArtists(uid),
+        fetchBookingsForYear(uid, targetYear),
+      ]);
+      setRestaurants(rList);
+      setArtists(aList);
+      setBookings(bList);
+    } finally {
+      setDataLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) {
+      setRestaurants([]);
+      setArtists([]);
+      setBookings([]);
+      return;
+    }
+    void loadAllData(user.uid, year);
+  }, [authReady, user, year, loadAllData]);
+
+  const monthKey = useMemo(() => formatMonthKey(year, monthIndex), [year, monthIndex]);
+
+  const monthlySlots = useMemo(
+    () => buildMonthlySlots(year, monthIndex, restaurants, bookings, selectedRestaurantId),
+    [year, monthIndex, restaurants, bookings, selectedRestaurantId]
+  );
+
+  const allMonthSlotsForExport = useMemo(
+    () => buildMonthlySlots(year, monthIndex, restaurants, bookings, 'all'),
+    [year, monthIndex, restaurants, bookings]
+  );
+
+  const handleSignIn = async () => {
+    await signInWithPopup(auth, googleProvider);
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+  };
+
+  const handleSeedInitial = async () => {
+    if (!user) return;
+    setSeeding(true);
+    try {
+      await seedInitialVenues(user.uid);
+      const updated = await fetchRestaurants(user.uid);
+      setRestaurants(updated);
+      showToast('Bombar e Vilarejo configurados com sextas e sábados de 2027.');
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleSaveBooking = async (payload: {
+    existingId: string | null;
+    restaurantId: string;
+    artistId: string;
+    artistName: string;
+    genre: string;
+    date: string;
+    fee: number;
+    extraCost: number;
+    isCanceled: boolean;
+    isExtraDate: boolean;
+    notes: string;
+  }) => {
+    if (!user) return;
+    await saveBooking(user.uid, payload.existingId, {
+      restaurantId: payload.restaurantId,
+      artistId: payload.artistId,
+      artistName: payload.artistName,
+      genre: payload.genre,
+      date: payload.date,
+      fee: payload.fee,
+      extraCost: payload.extraCost,
+      isCanceled: payload.isCanceled,
+      isExtraDate: payload.isExtraDate,
+      notes: payload.notes,
+    });
+    const bookingYear = Number(payload.date.slice(0, 4));
+    if (bookingYear !== year) {
+      setYear(bookingYear);
+    } else {
+      const updated = await fetchBookingsForYear(user.uid, year);
+      setBookings(updated);
+    }
+    showToast(payload.isCanceled ? 'Data marcada como sem música.' : 'Apresentação salva.');
+  };
+
+  const handleDeleteBooking = async (bookingId: string) => {
+    if (!user) return;
+    await deleteBooking(bookingId);
+    setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    showToast('Data liberada.');
+  };
+
+  const handleCreateRestaurant = async (input: RestaurantInput) => {
+    if (!user) return;
+    await createRestaurant(user.uid, input);
+    const updated = await fetchRestaurants(user.uid);
+    setRestaurants(updated);
+    showToast('Restaurante cadastrado.');
+  };
+
+  const handleUpdateRestaurant = async (id: string, input: RestaurantInput) => {
+    if (!user) return;
+    await updateRestaurant(id, input);
+    const updated = await fetchRestaurants(user.uid);
+    setRestaurants(updated);
+    showToast('Restaurante atualizado.');
+  };
+
+  const handleDeleteRestaurant = async (id: string) => {
+    if (!user) return;
+    await deleteRestaurant(user.uid, id);
+    const [rList, bList] = await Promise.all([
+      fetchRestaurants(user.uid),
+      fetchBookingsForYear(user.uid, year),
+    ]);
+    setRestaurants(rList);
+    setBookings(bList);
+    if (selectedRestaurantId === id) setSelectedRestaurantId('all');
+    showToast('Restaurante removido.');
+  };
+
+  const handleCreateArtist = async (input: ArtistInput) => {
+    if (!user) return;
+    await createArtist(user.uid, input);
+    const updated = await fetchArtists(user.uid);
+    setArtists(updated);
+    showToast('Artista salvo no banco.');
+  };
+
+  const handleUpdateArtist = async (id: string, input: ArtistInput) => {
+    if (!user) return;
+    await updateArtist(id, input);
+    const updated = await fetchArtists(user.uid);
+    setArtists(updated);
+    showToast('Artista atualizado.');
+  };
+
+  const handleDeleteArtist = async (id: string) => {
+    if (!user) return;
+    await deleteArtist(id);
+    setArtists((prev) => prev.filter((a) => a.id !== id));
+    showToast('Artista removido.');
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9]">
+        <div className="text-sm text-slate-500">Carregando...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGate onSignIn={handleSignIn} />;
+  }
+
+  const pageTitle =
+    tab === 'agenda'
+      ? `Agenda · ${formatMonthTitle(monthKey)}`
+      : tab === 'resumo'
+      ? `Gastos Mensais · ${year}`
+      : tab === 'restaurantes'
+      ? 'Restaurantes'
+      : 'Banco de Artistas';
+
+  return (
+    <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex flex-col w-[248px] shrink-0 bg-[#0F172A] text-slate-100 sticky top-0 h-screen print:hidden">
+        <div className="px-5 py-4 flex items-center gap-3 border-b border-slate-800/80">
+          <div className="w-10 h-10 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
+            <RomaLogo variant="mark" className="w-full h-full" />
+          </div>
+          <div className="min-w-0 leading-tight">
+            <div className="font-display text-sm font-extrabold tracking-tight text-[#FFE156] truncate">
+              ROMA
+            </div>
+            <div className="text-[10px] font-medium text-slate-300 truncate">
+              Produções &amp; Eventos
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-5 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-white text-slate-900'
+                    : 'text-slate-300 hover:text-white hover:bg-white/8'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="px-4 py-4 border-t border-slate-800/80 space-y-4">
+          <div>
+            <label htmlFor="sidebar-year" className="block text-[11px] font-medium text-slate-400 mb-1.5">
+              Ano da agenda
+            </label>
+            <select
+              id="sidebar-year"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-full h-9 px-3 rounded-lg bg-slate-800/90 border border-slate-700 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-white/25"
+            >
+              {[2026, 2027, 2028, 2029].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-white truncate">
+                {user.displayName || 'Curador'}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sair"
+              aria-label="Sair da conta"
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top bar */}
+        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 print:hidden">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="lg:hidden w-9 h-9 rounded-lg bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
+              <RomaLogo variant="mark" className="w-full h-full" />
+            </div>
+            <h1 className="font-display text-base sm:text-lg font-semibold text-slate-900 truncate">
+              {pageTitle}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Selecionar ano"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="lg:hidden h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-mono text-slate-900"
+            >
+              {[2026, 2027, 2028, 2029].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+
+            {restaurants.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setExportOpen(true)}
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium bg-white border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">Exportar</span>
+              </button>
+            )}
+
+            {tab === 'agenda' && restaurants.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSlot(null);
+                  setIsAddingExtraDate(true);
+                  setBookingModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">Data extra</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label="Sair"
+              className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile navigation strip */}
+        <nav className="lg:hidden bg-white border-b border-slate-200 px-3 py-1.5 flex items-center gap-1 overflow-x-auto print:hidden">
+          {NAV_ITEMS.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Content Viewport */}
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1360px] w-full mx-auto">
+          {dataLoading ? (
+            <div className="space-y-4">
+              <div className="h-14 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-24 bg-white border border-slate-200 rounded-xl animate-pulse" />
+              <div className="h-80 bg-white border border-slate-200 rounded-xl animate-pulse" />
+            </div>
+          ) : restaurants.length === 0 && (tab === 'agenda' || tab === 'resumo') ? (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid lg:grid-cols-12 items-stretch">
+              <div className="lg:col-span-5 relative min-h-[240px] bg-slate-900">
+                <img
+                  src="/src/assets/images/venue_bombar_1798252381486.jpg"
+                  alt="Ambiente de restaurante com música ao vivo"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent" />
+              </div>
+              <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-center">
+                <h2 className="font-display text-2xl font-bold text-slate-900 mb-2 text-balance">
+                  Pronto para montar sua agenda de {year}
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed max-w-xl mb-6">
+                  Comece criando <strong>Bombar</strong> e <strong>Vilarejo</strong> com todas as sextas e sábados de {year} já pré-estabelecidos (105 datas por restaurante). Depois, você pode adicionar outros restaurantes e ajustar os dias da semana quando quiser.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={seeding}
+                    onClick={handleSeedInitial}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {seeding ? 'Configurando...' : 'Iniciar com Bombar e Vilarejo'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('restaurantes')}
+                    className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Cadastrar outro restaurante
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : tab === 'agenda' ? (
+            <AgendaView
+              year={year}
+              monthIndex={monthIndex}
+              monthKey={monthKey}
+              onSelectMonth={setMonthIndex}
+              restaurants={restaurants}
+              selectedRestaurantId={selectedRestaurantId}
+              onSelectRestaurant={setSelectedRestaurantId}
+              slots={monthlySlots}
+              allBookings={bookings}
+              onEditSlot={(slot) => {
+                setEditingSlot(slot);
+                setIsAddingExtraDate(false);
+                setBookingModalOpen(true);
+              }}
+              onAddExtraDate={() => {
+                setEditingSlot(null);
+                setIsAddingExtraDate(true);
+                setBookingModalOpen(true);
+              }}
+            />
+          ) : tab === 'resumo' ? (
+            <SummaryView
+              year={year}
+              restaurants={restaurants}
+              bookings={bookings}
+              onJumpToMonth={(idx) => {
+                setMonthIndex(idx);
+                setTab('agenda');
+              }}
+            />
+          ) : tab === 'restaurantes' ? (
+            <RestaurantsView
+              year={year}
+              restaurants={restaurants}
+              bookings={bookings}
+              onCreate={handleCreateRestaurant}
+              onUpdate={handleUpdateRestaurant}
+              onDelete={handleDeleteRestaurant}
+              onOpenVenueAgenda={(id) => {
+                setSelectedRestaurantId(id);
+                setTab('agenda');
+              }}
+            />
+          ) : (
+            <ArtistsView
+              year={year}
+              artists={artists}
+              bookings={bookings}
+              onCreate={handleCreateArtist}
+              onUpdate={handleUpdateArtist}
+              onDelete={handleDeleteArtist}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Modals */}
+      <BookingModal
+        open={bookingModalOpen}
+        onClose={() => setBookingModalOpen(false)}
+        slot={editingSlot}
+        isAddingExtraDate={isAddingExtraDate}
+        defaultRestaurantId={selectedRestaurantId}
+        defaultMonthKey={monthKey}
+        restaurants={restaurants}
+        artists={artists}
+        allBookings={bookings}
+        onSave={handleSaveBooking}
+        onDelete={handleDeleteBooking}
+      />
+
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        monthKey={monthKey}
+        slots={allMonthSlotsForExport}
+        restaurants={restaurants}
+        initialRestaurantId={selectedRestaurantId}
+      />
+
+      {/* Quiet Toast Feedback */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-sm shadow-lg print:hidden"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <WorkspaceApp />
+    </ErrorBoundary>
+  );
+}
