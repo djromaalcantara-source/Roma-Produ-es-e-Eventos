@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   BarChart3,
+  CalendarClock,
   CalendarDays,
   Download,
   LogOut,
@@ -16,21 +17,26 @@ import {
   AgendaSlot,
   AppTab,
   Artist,
+  ArtistEvent,
   Booking,
   MASTER_ADMIN_EMAIL,
   Restaurant,
 } from './types';
 import {
   AccessGrantInput,
+  ArtistEventInput,
   ArtistInput,
   createArtist,
   createRestaurant,
   deleteAccessGrant,
   deleteArtist,
+  deleteArtistEvent,
   deleteBooking,
   deleteRestaurant,
   deleteRestaurantPhoto,
   fetchAllAccessGrants,
+  fetchArtistEventsForArtists,
+  fetchArtistEventsForYear,
   fetchArtists,
   fetchBookingsForRestaurants,
   fetchBookingsForYear,
@@ -41,9 +47,11 @@ import {
   normalizeEmail,
   RestaurantInput,
   saveAccessGrant,
+  saveArtistEvent,
   saveBooking,
   saveRestaurantPhoto,
   seedInitialVenues,
+  toggleArtistEventPaid,
   updateArtist,
   updateRestaurant,
 } from './services/firestoreService';
@@ -52,6 +60,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { AccessDenied } from './components/AccessDenied';
 import { AgendaView } from './components/AgendaView';
+import { ArtistAgendaView } from './components/ArtistAgendaView';
 import { SummaryView } from './components/SummaryView';
 import { PhotoChange, RestaurantsView } from './components/RestaurantsView';
 import { ArtistsView } from './components/ArtistsView';
@@ -64,13 +73,14 @@ const ALL_NAV_ITEMS: {
   id: AppTab;
   label: string;
   icon: typeof CalendarDays;
-  adminOnly?: boolean;
+  scope: 'restaurant' | 'artist' | 'admin';
 }[] = [
-  { id: 'agenda', label: 'Agenda', icon: CalendarDays },
-  { id: 'resumo', label: 'Gastos Mensais', icon: BarChart3 },
-  { id: 'restaurantes', label: 'Restaurantes', icon: Store, adminOnly: true },
-  { id: 'artistas', label: 'Artistas', icon: Users, adminOnly: true },
-  { id: 'acessos', label: 'Acessos', icon: ShieldCheck, adminOnly: true },
+  { id: 'agenda', label: 'Agenda', icon: CalendarDays, scope: 'restaurant' },
+  { id: 'agendaArtistas', label: 'Agenda Artistas', icon: CalendarClock, scope: 'artist' },
+  { id: 'resumo', label: 'Gastos Mensais', icon: BarChart3, scope: 'restaurant' },
+  { id: 'restaurantes', label: 'Restaurantes', icon: Store, scope: 'admin' },
+  { id: 'artistas', label: 'Artistas', icon: Users, scope: 'admin' },
+  { id: 'acessos', label: 'Acessos', icon: ShieldCheck, scope: 'admin' },
 ];
 
 type AccessState =
@@ -93,6 +103,7 @@ function WorkspaceApp() {
   const [restaurantPhotos, setRestaurantPhotos] = useState<Record<string, string>>({});
   const [artists, setArtists] = useState<Artist[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [artistEvents, setArtistEvents] = useState<ArtistEvent[]>([]);
   const [grants, setGrants] = useState<AccessGrant[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [seeding, setSeeding] = useState(false);
@@ -104,6 +115,12 @@ function WorkspaceApp() {
   const [exportOpen, setExportOpen] = useState(false);
 
   const isAdmin = access.status === 'admin';
+  const hasRestaurantAccess =
+    isAdmin ||
+    (access.status === 'granted' && (access.grant.restaurantIds?.length || 0) > 0);
+  const hasArtistAccess =
+    isAdmin ||
+    (access.status === 'granted' && (access.grant.artistIds?.length || 0) > 0);
   const canEditAgenda =
     access.status === 'admin' ||
     (access.status === 'granted' && access.grant.role === 'editor');
@@ -132,6 +149,7 @@ function WorkspaceApp() {
       setRestaurantPhotos({});
       setArtists([]);
       setBookings([]);
+      setArtistEvents([]);
       setGrants([]);
       return;
     }
@@ -151,15 +169,17 @@ function WorkspaceApp() {
       }
       const grant = await fetchMyAccessGrant(email);
       if (cancelled) return;
+      const restCount = grant?.restaurantIds?.length || 0;
+      const artCount = grant?.artistIds?.length || 0;
       if (!grant) {
         setAccess({ status: 'denied', reason: 'not_granted' });
       } else if (!grant.active) {
         setAccess({ status: 'denied', reason: 'inactive' });
-      } else if (!grant.restaurantIds || grant.restaurantIds.length === 0) {
+      } else if (restCount === 0 && artCount === 0) {
         setAccess({ status: 'denied', reason: 'no_venues' });
       } else {
         setAccess({ status: 'granted', grant });
-        setTab('agenda');
+        setTab(restCount > 0 ? 'agenda' : 'agendaArtistas');
       }
     })();
 
@@ -174,16 +194,18 @@ function WorkspaceApp() {
       if (currentAccess.status === 'admin') {
         setDataLoading(true);
         try {
-          const [rList, aList, bList, gList, pMap] = await Promise.all([
+          const [rList, aList, bList, aeList, gList, pMap] = await Promise.all([
             fetchRestaurants(currentUser.uid),
             fetchArtists(currentUser.uid),
             fetchBookingsForYear(currentUser.uid, targetYear),
+            fetchArtistEventsForYear(currentUser.uid, targetYear),
             fetchAllAccessGrants(),
             fetchRestaurantPhotos(currentUser.uid),
           ]);
           setRestaurants(rList);
           setArtists(aList);
           setBookings(bList);
+          setArtistEvents(aeList);
           setGrants(gList);
           setRestaurantPhotos(pMap);
         } finally {
@@ -192,14 +214,21 @@ function WorkspaceApp() {
       } else if (currentAccess.status === 'granted') {
         setDataLoading(true);
         try {
-          const allowedIds = currentAccess.grant.restaurantIds;
-          const [rList, bList] = await Promise.all([
-            fetchRestaurantsByIds(allowedIds),
-            fetchBookingsForRestaurants(allowedIds, targetYear),
+          const allowedRestIds = currentAccess.grant.restaurantIds || [];
+          const allowedArtIds = currentAccess.grant.artistIds || [];
+          const [rList, bList, aeList] = await Promise.all([
+            allowedRestIds.length > 0 ? fetchRestaurantsByIds(allowedRestIds) : Promise.resolve([]),
+            allowedRestIds.length > 0
+              ? fetchBookingsForRestaurants(allowedRestIds, targetYear)
+              : Promise.resolve([]),
+            allowedArtIds.length > 0
+              ? fetchArtistEventsForArtists(allowedArtIds, targetYear)
+              : Promise.resolve([]),
           ]);
           setRestaurants(rList);
           setArtists([]);
           setBookings(bList);
+          setArtistEvents(aeList);
           setGrants([]);
           if (rList.length === 1) {
             setSelectedRestaurantId(rList[0].id);
@@ -218,12 +247,16 @@ function WorkspaceApp() {
     void loadData(user, access, year);
   }, [authReady, user, access, year, loadData]);
 
-  // Ensure non-admin never sits on an admin-only tab
+  // Ensure non-admin never sits on an unauthorized tab
   useEffect(() => {
-    if (access.status === 'granted' && (tab === 'restaurantes' || tab === 'artistas' || tab === 'acessos')) {
-      setTab('agenda');
+    if (access.status !== 'granted') return;
+    const isAdminTab = tab === 'restaurantes' || tab === 'artistas' || tab === 'acessos';
+    const isRestTab = tab === 'agenda' || tab === 'resumo';
+    const isArtistTab = tab === 'agendaArtistas';
+    if (isAdminTab || (isRestTab && !hasRestaurantAccess) || (isArtistTab && !hasArtistAccess)) {
+      setTab(hasRestaurantAccess ? 'agenda' : 'agendaArtistas');
     }
-  }, [access.status, tab]);
+  }, [access.status, tab, hasRestaurantAccess, hasArtistAccess]);
 
   const monthKey = useMemo(() => formatMonthKey(year, monthIndex), [year, monthIndex]);
 
@@ -238,8 +271,13 @@ function WorkspaceApp() {
   );
 
   const visibleNavItems = useMemo(
-    () => ALL_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin),
-    [isAdmin]
+    () =>
+      ALL_NAV_ITEMS.filter((item) => {
+        if (item.scope === 'admin') return isAdmin;
+        if (item.scope === 'restaurant') return hasRestaurantAccess;
+        return hasArtistAccess;
+      }),
+    [isAdmin, hasRestaurantAccess, hasArtistAccess]
   );
 
   const handleSignIn = async () => {
@@ -397,6 +435,43 @@ function WorkspaceApp() {
     showToast('Artista removido.');
   };
 
+  const handleSaveArtistEvent = async (
+    existingId: string | null,
+    input: ArtistEventInput,
+    ownerUid?: string
+  ) => {
+    if (!user || !canEditAgenda) return;
+    const resolvedOwner = ownerUid || user.uid;
+    await saveArtistEvent(resolvedOwner, existingId, input, isAdmin);
+    const evYear = Number(input.date.slice(0, 4));
+    if (evYear !== year) {
+      setYear(evYear);
+    } else if (access.status === 'admin') {
+      const updated = await fetchArtistEventsForYear(user.uid, year);
+      setArtistEvents(updated);
+    } else if (access.status === 'granted') {
+      const updated = await fetchArtistEventsForArtists(access.grant.artistIds || [], year);
+      setArtistEvents(updated);
+    }
+    showToast(existingId ? 'Apresentação atualizada.' : 'Apresentação adicionada.');
+  };
+
+  const handleToggleArtistEventPaid = async (eventId: string, nextPaid: boolean) => {
+    if (!isAdmin) return;
+    await toggleArtistEventPaid(eventId, nextPaid);
+    setArtistEvents((prev) =>
+      prev.map((ev) => (ev.id === eventId ? { ...ev, isPaid: nextPaid } : ev))
+    );
+    showToast(nextPaid ? 'Marcado como pago.' : 'Marcado como pendente.');
+  };
+
+  const handleDeleteArtistEvent = async (eventId: string) => {
+    if (!user || !canEditAgenda) return;
+    await deleteArtistEvent(eventId);
+    setArtistEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+    showToast('Apresentação removida.');
+  };
+
   const handleSaveAccessGrant = async (existingId: string | null, input: AccessGrantInput) => {
     if (!isAdmin) return;
     await saveAccessGrant(existingId, input);
@@ -445,6 +520,8 @@ function WorkspaceApp() {
   const pageTitle =
     tab === 'agenda'
       ? `Agenda · ${formatMonthTitle(monthKey)}`
+      : tab === 'agendaArtistas'
+      ? `Agenda Artistas · ${formatMonthTitle(monthKey)}`
       : tab === 'resumo'
       ? `Gastos Mensais · ${year}`
       : tab === 'restaurantes'
@@ -559,7 +636,7 @@ function WorkspaceApp() {
               ))}
             </select>
 
-            {restaurants.length > 0 && (
+            {restaurants.length > 0 && (tab === 'agenda' || tab === 'resumo') && (
               <button
                 type="button"
                 onClick={() => setExportOpen(true)}
@@ -694,6 +771,22 @@ function WorkspaceApp() {
                 setBookingModalOpen(true);
               }}
             />
+          ) : tab === 'agendaArtistas' && hasArtistAccess ? (
+            <ArtistAgendaView
+              year={year}
+              monthIndex={monthIndex}
+              monthKey={monthKey}
+              onSelectMonth={setMonthIndex}
+              events={artistEvents}
+              artists={isAdmin ? artists : []}
+              restaurants={restaurants}
+              isAdmin={isAdmin}
+              canEdit={canEditAgenda}
+              onSaveEvent={handleSaveArtistEvent}
+              onTogglePaid={handleToggleArtistEventPaid}
+              onDeleteEvent={handleDeleteArtistEvent}
+              onGoToArtists={isAdmin ? () => setTab('artistas') : undefined}
+            />
           ) : tab === 'resumo' ? (
             <SummaryView
               year={year}
@@ -731,6 +824,7 @@ function WorkspaceApp() {
             <AccessView
               grants={grants}
               restaurants={restaurants}
+              artists={artists}
               onSave={handleSaveAccessGrant}
               onDelete={handleDeleteAccessGrant}
             />

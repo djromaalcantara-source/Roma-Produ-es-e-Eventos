@@ -4,6 +4,7 @@ import {
   ACCESS_ROLE_LABELS,
   AccessGrant,
   AccessRole,
+  Artist,
   MASTER_ADMIN_EMAIL,
   Restaurant,
 } from '../types';
@@ -12,6 +13,7 @@ import { AccessGrantInput, isValidEmail, normalizeEmail } from '../services/fire
 interface AccessViewProps {
   grants: AccessGrant[];
   restaurants: Restaurant[];
+  artists: Artist[];
   onSave: (existingId: string | null, input: AccessGrantInput) => Promise<void>;
   onDelete: (emailKey: string) => Promise<void>;
 }
@@ -21,11 +23,12 @@ const EMPTY_FORM: AccessGrantInput = {
   displayName: '',
   role: 'viewer',
   restaurantIds: [],
+  artistIds: [],
   active: true,
   notes: '',
 };
 
-export function AccessView({ grants, restaurants, onSave, onDelete }: AccessViewProps) {
+export function AccessView({ grants, restaurants, artists, onSave, onDelete }: AccessViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AccessGrant | null>(null);
   const [form, setForm] = useState<AccessGrantInput>(EMPTY_FORM);
@@ -39,9 +42,15 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
     return map;
   }, [restaurants]);
 
+  const artistMap = useMemo(() => {
+    const map = new Map<string, Artist>();
+    artists.forEach((a) => map.set(a.id, a));
+    return map;
+  }, [artists]);
+
   const openNew = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, restaurantIds: [] });
+    setForm({ ...EMPTY_FORM, restaurantIds: [], artistIds: [] });
     setError('');
     setConfirmDeleteId(null);
     setModalOpen(true);
@@ -53,7 +62,8 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
       email: grant.email,
       displayName: grant.displayName,
       role: grant.role,
-      restaurantIds: [...grant.restaurantIds],
+      restaurantIds: [...(grant.restaurantIds || [])],
+      artistIds: [...(grant.artistIds || [])],
       active: grant.active,
       notes: grant.notes,
     });
@@ -74,12 +84,25 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
     });
   };
 
+  const toggleArtist = (artId: string) => {
+    setForm((prev) => {
+      const exists = prev.artistIds.includes(artId);
+      return {
+        ...prev,
+        artistIds: exists
+          ? prev.artistIds.filter((id) => id !== artId)
+          : [...prev.artistIds, artId],
+      };
+    });
+  };
+
   const handleToggleActive = async (grant: AccessGrant) => {
     await onSave(grant.id, {
       email: grant.email,
       displayName: grant.displayName,
       role: grant.role,
-      restaurantIds: grant.restaurantIds,
+      restaurantIds: grant.restaurantIds || [],
+      artistIds: grant.artistIds || [],
       active: !grant.active,
       notes: grant.notes,
     });
@@ -98,12 +121,12 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
       setError('Esta já é a conta principal com acesso total.');
       return;
     }
-    if (form.restaurantIds.length === 0) {
-      setError('Selecione pelo menos um restaurante para liberar.');
+    if (form.restaurantIds.length === 0 && form.artistIds.length === 0) {
+      setError('Selecione pelo menos um restaurante ou um artista para liberar.');
       return;
     }
     if (!editing && grants.some((g) => g.email === normalized)) {
-      setError('Este e-mail já está na lista. Clique em editar para alterar os restaurantes.');
+      setError('Este e-mail já está na lista. Clique em editar para alterar os acessos.');
       return;
     }
 
@@ -185,7 +208,7 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                   <th className="py-3 px-5">Conta Google</th>
-                  <th className="py-3 px-4">Restaurantes liberados</th>
+                  <th className="py-3 px-4">Acessos liberados</th>
                   <th className="py-3 px-4 hidden md:table-cell">Permissão</th>
                   <th className="py-3 px-4 whitespace-nowrap">Situação</th>
                   <th className="py-3 px-4 w-20 text-right" aria-label="Ações" />
@@ -193,8 +216,11 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {grants.map((grant) => {
-                  const venueNames = grant.restaurantIds
+                  const venueNames = (grant.restaurantIds || [])
                     .map((id) => restaurantMap.get(id)?.name)
+                    .filter((name): name is string => Boolean(name));
+                  const artistNames = (grant.artistIds || [])
+                    .map((id) => artistMap.get(id)?.name)
                     .filter((name): name is string => Boolean(name));
 
                   return (
@@ -210,8 +236,22 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 text-slate-700">
-                        {venueNames.length > 0 ? venueNames.join(' · ') : 'Nenhum ativo'}
+                      <td className="py-3.5 px-4 text-slate-700 space-y-0.5">
+                        {venueNames.length > 0 && (
+                          <div>
+                            <span className="text-xs text-slate-500">Restaurantes: </span>
+                            {venueNames.join(' · ')}
+                          </div>
+                        )}
+                        {artistNames.length > 0 && (
+                          <div>
+                            <span className="text-xs text-slate-500">Artistas: </span>
+                            {artistNames.join(' · ')}
+                          </div>
+                        )}
+                        {venueNames.length === 0 && artistNames.length === 0 && (
+                          <span className="text-slate-400">Nenhum ativo</span>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 text-xs text-slate-600 hidden md:table-cell">
@@ -355,6 +395,42 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
               </div>
 
               <div>
+                <span className="block text-xs font-medium text-slate-700 mb-2">
+                  Agendas de artistas liberadas (opcional)
+                </span>
+                {artists.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Cadastre artistas na aba Artistas para liberar a agenda individual deles.
+                  </p>
+                ) : (
+                  <div className="space-y-2 border border-slate-200 rounded-lg p-3 max-h-44 overflow-y-auto">
+                    {artists.map((a) => {
+                      const checked = form.artistIds.includes(a.id);
+                      return (
+                        <label
+                          key={a.id}
+                          className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none"
+                        >
+                          <span className="flex items-center gap-2.5 text-sm text-slate-800">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleArtist(a.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                            />
+                            {a.name}
+                          </span>
+                          {a.genre && (
+                            <span className="text-xs text-slate-400">{a.genre}</span>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
                 <label htmlFor="acc-role" className="block text-xs font-medium text-slate-700 mb-1.5">
                   Nível de permissão
                 </label>
@@ -370,7 +446,7 @@ export function AccessView({ grants, restaurants, onSave, onDelete }: AccessView
                   <option value="editor">Visualizar, exportar e editar agenda</option>
                 </select>
                 <p className="text-xs text-slate-500 mt-1.5">
-                  O Banco de Artistas (com telefones e chaves PIX) e esta aba de Acessos ficam sempre exclusivos da conta principal.
+                  O Banco de Artistas (com telefones e chaves PIX) e esta aba de Acessos ficam sempre exclusivos da conta principal. Na agenda de artistas, apenas a conta principal pode marcar pagamentos como Pago.
                 </p>
               </div>
 

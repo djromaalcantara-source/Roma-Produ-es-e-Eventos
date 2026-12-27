@@ -16,7 +16,7 @@ export function AccessDenied({
     reason === 'inactive'
       ? 'O acesso desta conta foi temporariamente desativado pela Roma Produções e Eventos.'
       : reason === 'no_venues'
-      ? 'Sua conta está cadastrada, mas ainda não há restaurantes liberados para visualização.'
+      ? 'Sua conta está cadastrada, mas ainda não há restaurantes ou agendas de artistas liberados.'
       : 'Esta conta Google ainda não foi liberada pela Roma Produções e Eventos.';
 
   return (

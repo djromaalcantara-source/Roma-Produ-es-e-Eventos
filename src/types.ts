@@ -55,6 +55,24 @@ export interface Booking {
   updatedAt?: Timestamp | null;
 }
 
+export interface ArtistEvent {
+  id: string;
+  ownerId: string;
+  artistId: string;
+  artistName: string;
+  venueName: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  year: number;
+  startTime: string; // HH:MM or ''
+  endTime: string; // HH:MM or ''
+  fee: number;
+  isPaid: boolean;
+  notes: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export interface AgendaSlot {
   key: string; // `${restaurantId}_${date}`
   restaurant: Restaurant;
@@ -65,7 +83,13 @@ export interface AgendaSlot {
   booking: Booking | null;
 }
 
-export type AppTab = 'agenda' | 'resumo' | 'restaurantes' | 'artistas' | 'acessos';
+export type AppTab =
+  | 'agenda'
+  | 'agendaArtistas'
+  | 'resumo'
+  | 'restaurantes'
+  | 'artistas'
+  | 'acessos';
 
 export type AccessRole = 'viewer' | 'editor';
 
@@ -75,6 +99,7 @@ export interface AccessGrant {
   displayName: string;
   role: AccessRole;
   restaurantIds: string[];
+  artistIds?: string[];
   active: boolean;
   notes: string;
   createdAt?: Timestamp | null;

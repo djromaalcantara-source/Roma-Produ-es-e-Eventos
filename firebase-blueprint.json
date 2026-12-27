@@ -299,6 +299,10 @@
           "type": "array",
           "description": "Lista de IDs de restaurantes liberados para esta conta (máx. 50)."
         },
+        "artistIds": {
+          "type": "array",
+          "description": "Lista opcional de IDs de artistas cuja agenda está liberada para esta conta (máx. 50)."
+        },
         "active": {
           "type": "boolean",
           "description": "Indica se o acesso está ativo ou bloqueado."
@@ -362,6 +366,108 @@
         }
       },
       "required": ["restaurantId", "ownerId", "dataUrl", "updatedAt"]
+    },
+    "ArtistEvent": {
+      "title": "ArtistEvent",
+      "description": "Apresentação ou compromisso na agenda individual de um artista (local, horário, valor e status de pagamento).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID da conta principal dona do cadastro.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "artistId": {
+          "type": "string",
+          "description": "ID do artista cadastrado.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Nome do artista exibido na agenda.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "venueName": {
+          "type": "string",
+          "description": "Local ou evento da apresentação.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "date": {
+          "type": "string",
+          "description": "Data do evento (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Chave de agrupamento mensal (YYYY-MM).",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Ano do evento (2024 a 2035)."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Horário de início (HH:MM) ou vazio.",
+          "maxLength": 5,
+          "pattern": "^$|^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Horário de término (HH:MM) ou vazio.",
+          "maxLength": 5,
+          "pattern": "^$|^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "fee": {
+          "type": "number",
+          "description": "Valor combinado para a apresentação em reais."
+        },
+        "isPaid": {
+          "type": "boolean",
+          "description": "Indica se o valor já foi pago ao artista."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Observações sobre o show.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (server timestamp)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "artistId",
+        "artistName",
+        "venueName",
+        "date",
+        "monthKey",
+        "year",
+        "startTime",
+        "endTime",
+        "fee",
+        "isPaid",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -377,9 +483,13 @@
       "schema": { "$ref": "#/entities/Booking" },
       "description": "Shows agendados, cachês e observações por data e restaurante."
     },
+    "/artistEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ArtistEvent" },
+      "description": "Agenda individual dos artistas com local, horário, valor e status de pagamento."
+    },
     "/accessGrants/{emailKey}": {
       "schema": { "$ref": "#/entities/AccessGrant" },
-      "description": "Lista de contas Google liberadas pela conta principal e quais restaurantes cada uma pode acessar."
+      "description": "Lista de contas Google liberadas pela conta principal e quais restaurantes ou artistas cada uma pode acessar."
     },
     "/restaurantPhotos/{restaurantId}": {
       "schema": { "$ref": "#/entities/RestaurantPhoto" },

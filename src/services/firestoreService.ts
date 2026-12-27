@@ -17,6 +17,7 @@ import {
   AccessGrant,
   AccessRole,
   Artist,
+  ArtistEvent,
   ArtistFormation,
   Booking,
   Restaurant,
@@ -93,6 +94,7 @@ export interface AccessGrantInput {
   displayName: string;
   role: AccessRole;
   restaurantIds: string[];
+  artistIds: string[];
   active: boolean;
   notes: string;
 }
@@ -108,6 +110,9 @@ export async function saveAccessGrant(
   const safeIds = Array.from(
     new Set(input.restaurantIds.filter((id) => typeof id === 'string' && id.length >= 1 && id.length <= 128))
   ).slice(0, 50);
+  const safeArtistIds = Array.from(
+    new Set((input.artistIds || []).filter((id) => typeof id === 'string' && id.length >= 1 && id.length <= 128))
+  ).slice(0, 50);
 
   if (existingId) {
     const path = `accessGrants/${existingId}`;
@@ -116,6 +121,7 @@ export async function saveAccessGrant(
         displayName: clampString(input.displayName, 80),
         role: input.role === 'editor' ? 'editor' : 'viewer',
         restaurantIds: safeIds,
+        artistIds: safeArtistIds,
         active: Boolean(input.active),
         notes: clampString(input.notes, 300),
         updatedAt: serverTimestamp(),
@@ -132,6 +138,7 @@ export async function saveAccessGrant(
         displayName: clampString(input.displayName, 80),
         role: input.role === 'editor' ? 'editor' : 'viewer',
         restaurantIds: safeIds,
+        artistIds: safeArtistIds,
         active: Boolean(input.active),
         notes: clampString(input.notes, 300),
         createdAt: serverTimestamp(),
@@ -577,6 +584,160 @@ export async function deleteBooking(id: string): Promise<void> {
   const path = `bookings/${id}`;
   try {
     await deleteDoc(doc(db, 'bookings', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+function sanitizeTime(val: string): string {
+  const trimmed = String(val ?? '').trim();
+  return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(trimmed) ? trimmed : '';
+}
+
+export async function fetchArtistEventsForYear(
+  uid: string,
+  year: number
+): Promise<ArtistEvent[]> {
+  const path = 'artistEvents';
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerId', '==', uid),
+      where('year', '==', year),
+      limit(1000)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistEvent, 'id'>) }))
+      .sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+      });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchArtistEventsForArtists(
+  artistIds: string[],
+  year: number
+): Promise<ArtistEvent[]> {
+  const uniqueIds = Array.from(new Set(artistIds.filter(Boolean))).slice(0, 50);
+  if (uniqueIds.length === 0) return [];
+  const lists = await Promise.all(
+    uniqueIds.map(async (artistId) => {
+      const path = 'artistEvents';
+      try {
+        const q = query(
+          collection(db, path),
+          where('artistId', '==', artistId),
+          where('year', '==', year),
+          limit(400)
+        );
+        const snap = await getDocs(q);
+        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistEvent, 'id'>) }));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, path);
+      }
+    })
+  );
+  return lists.flat().sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
+    return (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+  });
+}
+
+export interface ArtistEventInput {
+  artistId: string;
+  artistName: string;
+  venueName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string;
+  endTime: string;
+  fee: number;
+  isPaid: boolean;
+  notes: string;
+}
+
+export async function saveArtistEvent(
+  ownerUid: string,
+  existingId: string | null,
+  input: ArtistEventInput,
+  isAdminUser = true
+): Promise<string> {
+  const monthKey = input.date.slice(0, 7);
+  const year = Number(input.date.slice(0, 4));
+  const safeArtistName = clampString(input.artistName, 80) || 'Artista';
+  const safeVenueName = clampString(input.venueName, 100) || 'Local';
+  const safeStart = sanitizeTime(input.startTime);
+  const safeEnd = sanitizeTime(input.endTime);
+
+  if (existingId) {
+    const path = `artistEvents/${existingId}`;
+    try {
+      const updatePayload: Record<string, unknown> = {
+        artistName: safeArtistName,
+        venueName: safeVenueName,
+        date: input.date,
+        monthKey,
+        year,
+        startTime: safeStart,
+        endTime: safeEnd,
+        fee: clampNumber(input.fee, 0, 500000),
+        notes: clampString(input.notes, 500),
+        updatedAt: serverTimestamp(),
+      };
+      if (isAdminUser) {
+        updatePayload.isPaid = Boolean(input.isPaid);
+      }
+      await updateDoc(doc(db, 'artistEvents', existingId), updatePayload);
+      return existingId;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  } else {
+    const id = generateId('aev');
+    const path = `artistEvents/${id}`;
+    try {
+      await setDoc(doc(db, 'artistEvents', id), {
+        ownerId: ownerUid,
+        artistId: input.artistId,
+        artistName: safeArtistName,
+        venueName: safeVenueName,
+        date: input.date,
+        monthKey,
+        year,
+        startTime: safeStart,
+        endTime: safeEnd,
+        fee: clampNumber(input.fee, 0, 500000),
+        isPaid: isAdminUser ? Boolean(input.isPaid) : false,
+        notes: clampString(input.notes, 500),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function toggleArtistEventPaid(eventId: string, isPaid: boolean): Promise<void> {
+  const path = `artistEvents/${eventId}`;
+  try {
+    await updateDoc(doc(db, 'artistEvents', eventId), {
+      isPaid: Boolean(isPaid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteArtistEvent(eventId: string): Promise<void> {
+  const path = `artistEvents/${eventId}`;
+  try {
+    await deleteDoc(doc(db, 'artistEvents', eventId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
