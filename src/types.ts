@@ -47,6 +47,7 @@ export interface Booking {
   year: number;
   fee: number;
   extraCost: number;
+  isCouvert?: boolean;
   isCanceled: boolean;
   isExtraDate: boolean;
   notes: string;

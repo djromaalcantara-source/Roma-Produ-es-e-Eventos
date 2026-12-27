@@ -221,11 +221,15 @@
         },
         "fee": {
           "type": "number",
-          "description": "Valor do cachê em reais."
+          "description": "Valor do cachê em reais (ou valor apurado após o show, quando couvert)."
         },
         "extraCost": {
           "type": "number",
           "description": "Custos adicionais (som, transporte, etc.) em reais."
+        },
+        "isCouvert": {
+          "type": "boolean",
+          "description": "Indica se o cachê da data é por couvert (valor apurado após a apresentação)."
         },
         "isCanceled": {
           "type": "boolean",

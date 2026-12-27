@@ -510,6 +510,7 @@ export interface BookingInput {
   date: string; // YYYY-MM-DD
   fee: number;
   extraCost: number;
+  isCouvert: boolean;
   isCanceled: boolean;
   isExtraDate: boolean;
   notes: string;
@@ -533,6 +534,7 @@ export async function saveBooking(
         genre: input.isCanceled ? '' : clampString(input.genre, 60),
         fee: input.isCanceled ? 0 : clampNumber(input.fee, 0, 500000),
         extraCost: input.isCanceled ? 0 : clampNumber(input.extraCost, 0, 100000),
+        isCouvert: input.isCanceled ? false : Boolean(input.isCouvert),
         isCanceled: Boolean(input.isCanceled),
         notes: clampString(input.notes, 500),
         updatedAt: serverTimestamp(),
@@ -557,6 +559,7 @@ export async function saveBooking(
         year,
         fee: input.isCanceled ? 0 : clampNumber(input.fee, 0, 500000),
         extraCost: input.isCanceled ? 0 : clampNumber(input.extraCost, 0, 100000),
+        isCouvert: input.isCanceled ? false : Boolean(input.isCouvert),
         isCanceled: Boolean(input.isCanceled),
         isExtraDate: Boolean(input.isExtraDate),
         notes: clampString(input.notes, 500),

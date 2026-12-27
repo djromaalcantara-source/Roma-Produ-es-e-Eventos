@@ -272,6 +272,7 @@ function WorkspaceApp() {
     date: string;
     fee: number;
     extraCost: number;
+    isCouvert: boolean;
     isCanceled: boolean;
     isExtraDate: boolean;
     notes: string;
@@ -288,6 +289,7 @@ function WorkspaceApp() {
       date: payload.date,
       fee: payload.fee,
       extraCost: payload.extraCost,
+      isCouvert: payload.isCouvert,
       isCanceled: payload.isCanceled,
       isExtraDate: payload.isExtraDate,
       notes: payload.notes,

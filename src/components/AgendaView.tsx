@@ -70,12 +70,14 @@ export function AgendaView({
       const venue = slot.restaurant.name.toLowerCase();
       const day = formatWeekdayFull(slot.date).toLowerCase();
       const dateBR = formatDateShortBR(slot.date);
+      const mode = slot.booking?.isCouvert ? 'couvert' : '';
       return (
         artist.includes(q) ||
         genre.includes(q) ||
         venue.includes(q) ||
         day.includes(q) ||
-        dateBR.includes(q)
+        dateBR.includes(q) ||
+        mode.includes(q)
       );
     });
   }, [slots, search]);
@@ -83,19 +85,24 @@ export function AgendaView({
   const metrics = useMemo(() => {
     let totalSpend = 0;
     let bookedCount = 0;
+    let valuedBookedCount = 0;
     let openCount = 0;
 
     for (const s of slots) {
       if (s.booking?.isCanceled) continue;
       if (s.booking && s.booking.artistName.trim()) {
         bookedCount += 1;
-        totalSpend += getBookingTotal(s.booking);
+        const t = getBookingTotal(s.booking);
+        totalSpend += t;
+        if (!(s.booking.isCouvert && t === 0)) {
+          valuedBookedCount += 1;
+        }
       } else {
         openCount += 1;
       }
     }
 
-    const avg = bookedCount > 0 ? totalSpend / bookedCount : 0;
+    const avg = valuedBookedCount > 0 ? totalSpend / valuedBookedCount : 0;
     return { totalSpend, bookedCount, openCount, avg };
   }, [slots]);
 
@@ -375,17 +382,33 @@ export function AgendaView({
                       <td className="py-3 px-4 text-right whitespace-nowrap font-mono tabular-nums">
                         {isCanceled ? (
                           <span className="text-slate-400">—</span>
-                        ) : hasArtist ? (
-                          <div>
-                            <span className="font-medium text-slate-900">
-                              {formatCurrencyBRL(total)}
-                            </span>
-                            {b && b.extraCost > 0 && (
-                              <span className="block text-[11px] text-slate-500">
-                                +{formatCurrencyBRL(b.extraCost)} extra
+                        ) : hasArtist && b ? (
+                          b.isCouvert && total === 0 ? (
+                            <div>
+                              <span className="font-sans font-medium text-slate-800">
+                                Couvert
                               </span>
-                            )}
-                          </div>
+                              <span className="block font-sans text-[11px] text-slate-500">
+                                A apurar
+                              </span>
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="font-medium text-slate-900">
+                                {formatCurrencyBRL(total)}
+                              </span>
+                              {(b.isCouvert || b.extraCost > 0) && (
+                                <span className="block font-sans text-[11px] text-slate-500">
+                                  {[
+                                    b.isCouvert ? 'Couvert' : '',
+                                    b.extraCost > 0 ? `+${formatCurrencyBRL(b.extraCost)} extra` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                          )
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
@@ -481,11 +504,26 @@ export function AgendaView({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <span className="font-mono text-sm tabular-nums text-slate-800">
-                          {hasArtist ? formatCurrencyBRL(total) : '—'}
-                        </span>
-                        {hasArtist && b?.genre && (
-                          <span className="block text-[11px] text-slate-500">{b.genre}</span>
+                        {hasArtist && b ? (
+                          b.isCouvert && total === 0 ? (
+                            <>
+                              <span className="text-sm font-medium text-slate-800">Couvert</span>
+                              <span className="block text-[11px] text-slate-500">A apurar</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-mono text-sm tabular-nums text-slate-800">
+                                {formatCurrencyBRL(total)}
+                              </span>
+                              {(b.isCouvert || b.genre) && (
+                                <span className="block text-[11px] text-slate-500">
+                                  {[b.isCouvert ? 'Couvert' : '', b.genre].filter(Boolean).join(' · ')}
+                                </span>
+                              )}
+                            </>
+                          )
+                        ) : (
+                          <span className="font-mono text-sm tabular-nums text-slate-400">—</span>
                         )}
                       </div>
                     </button>

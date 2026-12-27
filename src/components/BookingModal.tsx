@@ -26,6 +26,7 @@ interface BookingModalProps {
     date: string;
     fee: number;
     extraCost: number;
+    isCouvert: boolean;
     isCanceled: boolean;
     isExtraDate: boolean;
     notes: string;
@@ -53,6 +54,7 @@ export function BookingModal({
   const [genre, setGenre] = useState('');
   const [fee, setFee] = useState('');
   const [extraCost, setExtraCost] = useState('');
+  const [isCouvert, setIsCouvert] = useState(false);
   const [isCanceled, setIsCanceled] = useState(false);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -67,6 +69,8 @@ export function BookingModal({
       setArtistId(slot.booking?.artistId || '');
       setArtistName(slot.booking?.artistName || '');
       setGenre(slot.booking?.genre || '');
+      const initialCouvert = Boolean(slot.booking?.isCouvert);
+      setIsCouvert(initialCouvert);
       const initialFee =
         slot.booking != null
           ? slot.booking.fee
@@ -87,6 +91,7 @@ export function BookingModal({
       setArtistId('');
       setArtistName('');
       setGenre('');
+      setIsCouvert(false);
       const r = restaurants.find((item) => item.id === targetRestId);
       setFee(r && r.defaultFee > 0 ? String(r.defaultFee) : '');
       setExtraCost('');
@@ -115,7 +120,7 @@ export function BookingModal({
     if (found) {
       setArtistName(found.name);
       if (found.genre) setGenre(found.genre);
-      if (found.defaultFee > 0) setFee(String(found.defaultFee));
+      if (!isCouvert && found.defaultFee > 0) setFee(String(found.defaultFee));
     }
   };
 
@@ -164,6 +169,7 @@ export function BookingModal({
         date,
         fee: isCanceled ? 0 : parsedFee,
         extraCost: isCanceled ? 0 : parsedExtra,
+        isCouvert: isCanceled ? false : isCouvert,
         isCanceled,
         isExtraDate: isAddingExtraDate ? true : Boolean(slot?.isExtraDate),
         notes: notes.trim(),
@@ -354,39 +360,82 @@ export function BookingModal({
                 </div>
               )}
 
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="bk-fee" className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Cachê (R$)
-                  </label>
-                  <input
-                    id="bk-fee"
-                    type="number"
-                    min="0"
-                    max="500000"
-                    step="0.01"
-                    value={fee}
-                    onChange={(e) => setFee(e.target.value)}
-                    placeholder="0,00"
-                    className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                  />
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-slate-700">
+                    Forma de cachê
+                  </span>
+                  <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setIsCouvert(false)}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        !isCouvert
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Valor fixo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCouvert(true);
+                        if (!slot?.booking && !isAddingExtraDate) {
+                          setFee('');
+                        }
+                      }}
+                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        isCouvert
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Couvert
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="bk-extra" className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Custo extra opcional (R$)
-                  </label>
-                  <input
-                    id="bk-extra"
-                    type="number"
-                    min="0"
-                    max="100000"
-                    step="0.01"
-                    value={extraCost}
-                    onChange={(e) => setExtraCost(e.target.value)}
-                    placeholder="Som, transporte..."
-                    className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
-                  />
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="bk-fee" className="block text-xs font-medium text-slate-700 mb-1.5">
+                      {isCouvert ? 'Valor apurado (R$) — opcional' : 'Cachê (R$)'}
+                    </label>
+                    <input
+                      id="bk-fee"
+                      type="number"
+                      min="0"
+                      max="500000"
+                      step="0.01"
+                      value={fee}
+                      onChange={(e) => setFee(e.target.value)}
+                      placeholder={isCouvert ? 'Definir após o show' : '0,00'}
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bk-extra" className="block text-xs font-medium text-slate-700 mb-1.5">
+                      Custo extra opcional (R$)
+                    </label>
+                    <input
+                      id="bk-extra"
+                      type="number"
+                      min="0"
+                      max="100000"
+                      step="0.01"
+                      value={extraCost}
+                      onChange={(e) => setExtraCost(e.target.value)}
+                      placeholder="Som, transporte..."
+                      className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+                    />
+                  </div>
                 </div>
+
+                {isCouvert && (
+                  <p className="text-xs text-slate-500">
+                    Deixe o valor em branco se o show ainda não aconteceu. Você poderá preencher o total apurado pela quantidade de couverts após a apresentação.
+                  </p>
+                )}
               </div>
             </>
           )}

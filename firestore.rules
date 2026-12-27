@@ -179,7 +179,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'restaurantId', 'artistId', 'artistName', 'genre',
           'date', 'monthKey', 'year', 'fee', 'extraCost',
-          'isCanceled', 'isExtraDate', 'notes', 'createdAt', 'updatedAt'
+          'isCouvert', 'isCanceled', 'isExtraDate', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && isValidId(data.restaurantId)
@@ -194,6 +194,7 @@ service cloud.firestore {
         && data.year is int && data.year >= 2024 && data.year <= 2035
         && isValidNumber(data.fee, 0, 500000)
         && isValidNumber(data.extraCost, 0, 100000)
+        && (!('isCouvert' in data) || data.isCouvert is bool)
         && data.isCanceled is bool
         && data.isExtraDate is bool
         && isValidString(data.notes, 0, 500)
@@ -345,11 +346,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['isCanceled', 'fee', 'extraCost', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['isCanceled', 'isCouvert', 'fee', 'extraCost', 'updatedAt'])
           ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'artistId', 'artistName', 'genre', 'fee', 'extraCost',
-            'isCanceled', 'notes', 'updatedAt'
+            'isCouvert', 'isCanceled', 'notes', 'updatedAt'
           ])
         );
 
