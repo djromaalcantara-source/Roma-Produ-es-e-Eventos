@@ -742,3 +742,189 @@ export async function deleteArtistEvent(eventId: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export function getLinkedArtistEventId(bookingId: string): string {
+  return `bk_${bookingId}`.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+}
+
+/**
+ * Syncs a restaurant booking to the corresponding artist's individual schedule
+ * using a deterministic document ID (bk_<bookingId>) while preserving isPaid and show times.
+ */
+export async function syncBookingToArtistEvent(params: {
+  ownerUid: string;
+  bookingId: string;
+  restaurantName: string;
+  artistId: string;
+  artistName: string;
+  date: string;
+  fee: number;
+  isCouvert: boolean;
+  isCanceled: boolean;
+  notes: string;
+  existingEvent?: ArtistEvent | null;
+}): Promise<'created' | 'updated' | 'deleted' | 'noop'> {
+  const eventId = getLinkedArtistEventId(params.bookingId);
+  const path = `artistEvents/${eventId}`;
+
+  try {
+    let existing = params.existingEvent ?? null;
+    if (params.existingEvent === undefined) {
+      const snap = await getDoc(doc(db, 'artistEvents', eventId));
+      existing = snap.exists()
+        ? ({ id: snap.id, ...(snap.data() as Omit<ArtistEvent, 'id'>) } as ArtistEvent)
+        : null;
+    }
+
+    if (params.isCanceled || !params.artistId) {
+      if (existing) {
+        await deleteDoc(doc(db, 'artistEvents', eventId));
+        return 'deleted';
+      }
+      return 'noop';
+    }
+
+    const monthKey = params.date.slice(0, 7);
+    const year = Number(params.date.slice(0, 4));
+    const safeArtistName = clampString(params.artistName, 80) || 'Artista';
+    const safeVenueName = clampString(params.restaurantName, 100) || 'Restaurante';
+    const safeFee = clampNumber(params.fee, 0, 500000);
+    const defaultCouvertNote =
+      params.isCouvert && safeFee === 0 ? 'Couvert (valor a apurar após o show)' : '';
+    const trimmedNotes = clampString(params.notes, 500);
+    const nextNotes =
+      trimmedNotes ||
+      defaultCouvertNote ||
+      (existing && existing.artistId === params.artistId ? existing.notes : '');
+
+    if (existing) {
+      if (existing.artistId !== params.artistId) {
+        await deleteDoc(doc(db, 'artistEvents', eventId));
+        await setDoc(doc(db, 'artistEvents', eventId), {
+          ownerId: params.ownerUid,
+          artistId: params.artistId,
+          artistName: safeArtistName,
+          venueName: safeVenueName,
+          date: params.date,
+          monthKey,
+          year,
+          startTime: '',
+          endTime: '',
+          fee: safeFee,
+          isPaid: false,
+          notes: trimmedNotes || defaultCouvertNote,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return 'created';
+      }
+
+      await updateDoc(doc(db, 'artistEvents', eventId), {
+        artistName: safeArtistName,
+        venueName: safeVenueName,
+        date: params.date,
+        monthKey,
+        year,
+        fee: safeFee,
+        notes: nextNotes,
+        updatedAt: serverTimestamp(),
+      });
+      return 'updated';
+    }
+
+    await setDoc(doc(db, 'artistEvents', eventId), {
+      ownerId: params.ownerUid,
+      artistId: params.artistId,
+      artistName: safeArtistName,
+      venueName: safeVenueName,
+      date: params.date,
+      monthKey,
+      year,
+      startTime: '',
+      endTime: '',
+      fee: safeFee,
+      isPaid: false,
+      notes: nextNotes,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return 'created';
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Links any previously saved restaurant bookings that match a registered artist
+ * and do not yet exist in artistEvents.
+ */
+export async function syncMissingBookingsToArtistEvents(params: {
+  ownerUid: string;
+  bookings: Booking[];
+  restaurants: Restaurant[];
+  artists: Artist[];
+  existingEvents: ArtistEvent[];
+}): Promise<number> {
+  const restMap = new Map(params.restaurants.map((r) => [r.id, r]));
+  const artistById = new Map(params.artists.map((a) => [a.id, a]));
+  const artistByNormName = new Map(
+    params.artists.map((a) => [a.name.trim().toLowerCase(), a])
+  );
+  const existingIds = new Set(params.existingEvents.map((e) => e.id));
+
+  const toCreate: { eventId: string; payload: Record<string, unknown> }[] = [];
+
+  for (const b of params.bookings) {
+    if (b.isCanceled || !b.artistName.trim()) continue;
+    const matched =
+      (b.artistId ? artistById.get(b.artistId) : undefined) ||
+      artistByNormName.get(b.artistName.trim().toLowerCase());
+    if (!matched) continue;
+
+    const eventId = getLinkedArtistEventId(b.id);
+    if (existingIds.has(eventId)) continue;
+
+    const venueName = restMap.get(b.restaurantId)?.name || 'Restaurante';
+    const safeFee = clampNumber(b.fee, 0, 500000);
+    const noteFallback =
+      b.isCouvert && safeFee === 0 ? 'Couvert (valor a apurar após o show)' : '';
+
+    toCreate.push({
+      eventId,
+      payload: {
+        ownerId: params.ownerUid,
+        artistId: matched.id,
+        artistName: clampString(matched.name, 80) || 'Artista',
+        venueName: clampString(venueName, 100) || 'Restaurante',
+        date: b.date,
+        monthKey: b.monthKey,
+        year: b.year,
+        startTime: '',
+        endTime: '',
+        fee: safeFee,
+        isPaid: false,
+        notes: clampString(b.notes, 500) || noteFallback,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  if (toCreate.length === 0) return 0;
+
+  // Commit in chunks safely below Firestore's 500-op batch limit
+  const path = 'artistEvents';
+  try {
+    for (let i = 0; i < toCreate.length; i += 400) {
+      const batch = writeBatch(db);
+      const chunk = toCreate.slice(i, i + 400);
+      for (const item of chunk) {
+        batch.set(doc(db, 'artistEvents', item.eventId), item.payload);
+      }
+      await batch.commit();
+    }
+    return toCreate.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}

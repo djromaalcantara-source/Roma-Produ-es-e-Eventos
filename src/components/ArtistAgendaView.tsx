@@ -7,6 +7,7 @@ import {
   Edit2,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -38,6 +39,7 @@ interface ArtistAgendaViewProps {
   onSaveEvent: (existingId: string | null, input: ArtistEventInput, ownerUid?: string) => Promise<void>;
   onTogglePaid: (eventId: string, nextPaid: boolean) => Promise<void>;
   onDeleteEvent: (eventId: string) => Promise<void>;
+  onSyncFromRestaurants?: () => Promise<void>;
   onGoToArtists?: () => void;
 }
 
@@ -54,12 +56,14 @@ export function ArtistAgendaView({
   onSaveEvent,
   onTogglePaid,
   onDeleteEvent,
+  onSyncFromRestaurants,
   onGoToArtists,
 }: ArtistAgendaViewProps) {
   const [selectedArtistId, setSelectedArtistId] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ArtistEvent | null>(null);
@@ -406,6 +410,26 @@ export function ArtistAgendaView({
             />
           </div>
 
+          {isAdmin && onSyncFromRestaurants && restaurants.length > 0 && artists.length > 0 && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                try {
+                  await onSyncFromRestaurants();
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+              title="Importar shows já agendados nos restaurantes para os artistas cadastrados"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-medium bg-white border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Sincronizando...' : 'Sincronizar restaurantes'}
+            </button>
+          )}
+
           {filteredEvents.length > 0 && (
             <button
               type="button"
@@ -522,11 +546,15 @@ export function ArtistAgendaView({
                           <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{ev.venueName}</span>
                         </div>
-                        {ev.notes && (
+                        {ev.notes ? (
                           <p className="text-xs text-slate-500 truncate max-w-xs mt-0.5">
                             {ev.notes}
                           </p>
-                        )}
+                        ) : ev.id.startsWith('bk_') ? (
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            Agenda de restaurante
+                          </p>
+                        ) : null}
                       </td>
 
                       <td className="py-3.5 px-4 text-right font-mono font-medium text-slate-900 tabular-nums whitespace-nowrap">

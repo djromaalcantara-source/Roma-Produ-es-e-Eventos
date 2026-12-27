@@ -44,6 +44,7 @@ import {
   fetchRestaurantPhotos,
   fetchRestaurants,
   fetchRestaurantsByIds,
+  getLinkedArtistEventId,
   normalizeEmail,
   RestaurantInput,
   saveAccessGrant,
@@ -51,6 +52,8 @@ import {
   saveBooking,
   saveRestaurantPhoto,
   seedInitialVenues,
+  syncBookingToArtistEvent,
+  syncMissingBookingsToArtistEvents,
   toggleArtistEventPaid,
   updateArtist,
   updateRestaurant,
@@ -319,10 +322,24 @@ function WorkspaceApp() {
     const targetRest = restaurants.find((r) => r.id === payload.restaurantId);
     const ownerUid = targetRest?.ownerId || user.uid;
 
-    await saveBooking(ownerUid, payload.existingId, {
+    // For admin, also match by artist name if typed manually without selecting dropdown
+    const matchedArtist = isAdmin
+      ? (payload.artistId ? artists.find((a) => a.id === payload.artistId) : undefined) ||
+        (!payload.isCanceled && payload.artistName.trim()
+          ? artists.find(
+              (a) => a.name.trim().toLowerCase() === payload.artistName.trim().toLowerCase()
+            )
+          : undefined)
+      : undefined;
+
+    const resolvedArtistId = isAdmin && matchedArtist ? matchedArtist.id : payload.artistId;
+    const resolvedArtistName =
+      isAdmin && matchedArtist ? matchedArtist.name : payload.artistName;
+
+    const savedBookingId = await saveBooking(ownerUid, payload.existingId, {
       restaurantId: payload.restaurantId,
-      artistId: payload.artistId,
-      artistName: payload.artistName,
+      artistId: resolvedArtistId,
+      artistName: resolvedArtistName,
       genre: payload.genre,
       date: payload.date,
       fee: payload.fee,
@@ -334,22 +351,64 @@ function WorkspaceApp() {
     });
 
     const bookingYear = Number(payload.date.slice(0, 4));
+    let syncedToArtist = false;
+
+    if (isAdmin) {
+      const linkedId = getLinkedArtistEventId(savedBookingId);
+      const existingLinked =
+        bookingYear === year
+          ? artistEvents.find((ev) => ev.id === linkedId) || null
+          : undefined;
+      const syncResult = await syncBookingToArtistEvent({
+        ownerUid: user.uid,
+        bookingId: savedBookingId,
+        restaurantName: targetRest?.name || 'Restaurante',
+        artistId: matchedArtist ? matchedArtist.id : '',
+        artistName: matchedArtist ? matchedArtist.name : resolvedArtistName,
+        date: payload.date,
+        fee: payload.fee,
+        isCouvert: payload.isCouvert,
+        isCanceled: payload.isCanceled,
+        notes: payload.notes,
+        existingEvent: existingLinked,
+      });
+      syncedToArtist = syncResult === 'created' || syncResult === 'updated';
+    }
+
     if (bookingYear !== year) {
       setYear(bookingYear);
     } else if (access.status === 'admin') {
-      const updated = await fetchBookingsForYear(user.uid, year);
-      setBookings(updated);
+      const [updatedBookings, updatedEvents] = await Promise.all([
+        fetchBookingsForYear(user.uid, year),
+        fetchArtistEventsForYear(user.uid, year),
+      ]);
+      setBookings(updatedBookings);
+      setArtistEvents(updatedEvents);
     } else if (access.status === 'granted') {
       const updated = await fetchBookingsForRestaurants(access.grant.restaurantIds, year);
       setBookings(updated);
     }
-    showToast(payload.isCanceled ? 'Data marcada como sem música.' : 'Apresentação salva.');
+
+    if (payload.isCanceled) {
+      showToast('Data marcada como sem música.');
+    } else if (syncedToArtist && matchedArtist) {
+      showToast(`Salvo e sincronizado com a agenda de ${matchedArtist.name}.`);
+    } else {
+      showToast('Apresentação salva.');
+    }
   };
 
   const handleDeleteBooking = async (bookingId: string) => {
     if (!user || !canEditAgenda) return;
     await deleteBooking(bookingId);
     setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    if (isAdmin) {
+      const linkedId = getLinkedArtistEventId(bookingId);
+      if (artistEvents.some((ev) => ev.id === linkedId)) {
+        await deleteArtistEvent(linkedId);
+        setArtistEvents((prev) => prev.filter((ev) => ev.id !== linkedId));
+      }
+    }
     showToast('Data liberada.');
   };
 
@@ -394,7 +453,18 @@ function WorkspaceApp() {
   const handleDeleteRestaurant = async (id: string) => {
     if (!user || !isAdmin) return;
     const hasCustomPhoto = Boolean(restaurantPhotos[id]);
+    const linkedIdsToRemove = bookings
+      .filter((b) => b.restaurantId === id)
+      .map((b) => getLinkedArtistEventId(b.id))
+      .filter((evId) => artistEvents.some((ev) => ev.id === evId));
+
     await deleteRestaurant(user.uid, id, hasCustomPhoto);
+    if (linkedIdsToRemove.length > 0) {
+      await Promise.all(linkedIdsToRemove.map((evId) => deleteArtistEvent(evId)));
+      const removedSet = new Set(linkedIdsToRemove);
+      setArtistEvents((prev) => prev.filter((ev) => !removedSet.has(ev.id)));
+    }
+
     const [rList, bList] = await Promise.all([
       fetchRestaurants(user.uid),
       fetchBookingsForYear(user.uid, year),
@@ -470,6 +540,28 @@ function WorkspaceApp() {
     await deleteArtistEvent(eventId);
     setArtistEvents((prev) => prev.filter((ev) => ev.id !== eventId));
     showToast('Apresentação removida.');
+  };
+
+  const handleSyncFromRestaurants = async () => {
+    if (!user || !isAdmin) return;
+    const count = await syncMissingBookingsToArtistEvents({
+      ownerUid: user.uid,
+      bookings,
+      restaurants,
+      artists,
+      existingEvents: artistEvents,
+    });
+    if (count > 0) {
+      const updated = await fetchArtistEventsForYear(user.uid, year);
+      setArtistEvents(updated);
+      showToast(
+        count === 1
+          ? '1 show importado da agenda dos restaurantes.'
+          : `${count} shows importados da agenda dos restaurantes.`
+      );
+    } else {
+      showToast('Todos os shows já estão sincronizados.');
+    }
   };
 
   const handleSaveAccessGrant = async (existingId: string | null, input: AccessGrantInput) => {
@@ -785,6 +877,7 @@ function WorkspaceApp() {
               onSaveEvent={handleSaveArtistEvent}
               onTogglePaid={handleToggleArtistEventPaid}
               onDeleteEvent={handleDeleteArtistEvent}
+              onSyncFromRestaurants={isAdmin ? handleSyncFromRestaurants : undefined}
               onGoToArtists={isAdmin ? () => setTab('artistas') : undefined}
             />
           ) : tab === 'resumo' ? (
