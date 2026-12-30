@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { RomaLogo } from './RomaLogo';
 
 interface AuthGateProps {
@@ -7,20 +7,49 @@ interface AuthGateProps {
 
 const HERO_IMAGE = '/assets/aistudio/IMG_3554_0e0e47ed.jpeg';
 
+const SILENT_AUTH_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+]);
+
+function getAuthErrorMessage(code?: string): string {
+  switch (code) {
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou a janela de login. Libere pop-ups para este site e tente novamente.';
+    case 'auth/unauthorized-domain':
+      return 'Este domínio não está autorizado para login no Firebase.';
+    case 'auth/network-request-failed':
+      return 'Sem conexão no momento. Verifique sua internet e tente novamente.';
+    default:
+      return 'Não foi possível entrar com o Google. Tente novamente.';
+  }
+}
+
 export function AuthGate({ onSignIn }: AuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+  const inFlightRef = useRef(false);
 
   const handleClick = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setError('');
     setLoading(true);
     try {
       await onSignIn();
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : undefined;
+      if (code && SILENT_AUTH_CODES.has(code)) {
+        return;
+      }
       console.error('Erro no login:', err);
-      setError('Não foi possível entrar com o Google. Tente novamente.');
+      setError(getAuthErrorMessage(code));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };

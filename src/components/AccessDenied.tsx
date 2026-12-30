@@ -26,8 +26,8 @@ export function AccessDenied({
           <RomaLogo variant="full" />
         </div>
 
-        <div className="mx-auto w-11 h-11 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mb-4">
-          <ShieldAlert className="w-5 h-5" />
+        <div className="mx-auto w-14 h-14 rounded-2xl liquid-glass-icon-light lg-light-amber text-amber-700 flex items-center justify-center mb-4">
+          <ShieldAlert className="w-6 h-6 relative z-10" />
         </div>
 
         <h1 className="font-display text-lg font-semibold text-slate-900 mb-2">

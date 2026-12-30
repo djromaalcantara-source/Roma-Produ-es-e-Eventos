@@ -274,7 +274,9 @@ export function RestaurantsView({
                       background: `linear-gradient(135deg, ${rest.accentColor} 0%, #0F172A 100%)`,
                     }}
                   >
-                    <Music2 className="w-10 h-10 text-white/60" />
+                    <div className="w-16 h-16 rounded-2xl liquid-glass-icon-photo flex items-center justify-center">
+                      <Music2 className="w-8 h-8 text-white/90 relative z-10" />
+                    </div>
                   </div>
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
@@ -289,9 +291,9 @@ export function RestaurantsView({
                     type="button"
                     onClick={() => openEdit(rest)}
                     aria-label={`Editar ${rest.name}`}
-                    className="p-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-xs text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 rounded-[11px] liquid-glass-icon-photo flex items-center justify-center text-white cursor-pointer"
                   >
-                    <Edit2 className="w-4 h-4" />
+                    <Edit2 className="w-4 h-4 relative z-10 drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]" />
                   </button>
                 </div>
               </div>

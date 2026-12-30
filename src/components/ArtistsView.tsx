@@ -200,8 +200,8 @@ export function ArtistsView({
 
       {artists.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-          <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-4">
-            <Users className="w-6 h-6" />
+          <div className="mx-auto w-14 h-14 rounded-2xl liquid-glass-icon-light lg-light-rose text-rose-700 flex items-center justify-center mb-4">
+            <Users className="w-6 h-6 relative z-10" />
           </div>
           <h3 className="font-display text-base font-semibold text-slate-900 mb-1">
             Seu banco de artistas está vazio

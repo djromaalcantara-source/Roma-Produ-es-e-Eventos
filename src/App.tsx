@@ -77,13 +77,71 @@ const ALL_NAV_ITEMS: {
   label: string;
   icon: typeof CalendarDays;
   scope: 'restaurant' | 'artist' | 'admin';
+  darkTint: string;
+  lightTint: string;
+  lightIconColor: string;
+  darkIconColor: string;
 }[] = [
-  { id: 'agenda', label: 'Agenda', icon: CalendarDays, scope: 'restaurant' },
-  { id: 'agendaArtistas', label: 'Agenda Artistas', icon: CalendarClock, scope: 'artist' },
-  { id: 'resumo', label: 'Gastos Mensais', icon: BarChart3, scope: 'restaurant' },
-  { id: 'restaurantes', label: 'Restaurantes', icon: Store, scope: 'admin' },
-  { id: 'artistas', label: 'Artistas', icon: Users, scope: 'admin' },
-  { id: 'acessos', label: 'Acessos', icon: ShieldCheck, scope: 'admin' },
+  {
+    id: 'agenda',
+    label: 'Agenda',
+    icon: CalendarDays,
+    scope: 'restaurant',
+    darkTint: 'lg-tint-sky',
+    lightTint: 'lg-light-sky',
+    lightIconColor: 'text-sky-700',
+    darkIconColor: 'text-sky-200',
+  },
+  {
+    id: 'agendaArtistas',
+    label: 'Agenda Artistas',
+    icon: CalendarClock,
+    scope: 'artist',
+    darkTint: 'lg-tint-violet',
+    lightTint: 'lg-light-violet',
+    lightIconColor: 'text-violet-700',
+    darkIconColor: 'text-violet-200',
+  },
+  {
+    id: 'resumo',
+    label: 'Gastos Mensais',
+    icon: BarChart3,
+    scope: 'restaurant',
+    darkTint: 'lg-tint-teal',
+    lightTint: 'lg-light-teal',
+    lightIconColor: 'text-teal-700',
+    darkIconColor: 'text-teal-200',
+  },
+  {
+    id: 'restaurantes',
+    label: 'Restaurantes',
+    icon: Store,
+    scope: 'admin',
+    darkTint: 'lg-tint-amber',
+    lightTint: 'lg-light-amber',
+    lightIconColor: 'text-amber-700',
+    darkIconColor: 'text-amber-200',
+  },
+  {
+    id: 'artistas',
+    label: 'Artistas',
+    icon: Users,
+    scope: 'admin',
+    darkTint: 'lg-tint-rose',
+    lightTint: 'lg-light-rose',
+    lightIconColor: 'text-rose-700',
+    darkIconColor: 'text-rose-200',
+  },
+  {
+    id: 'acessos',
+    label: 'Acessos',
+    icon: ShieldCheck,
+    scope: 'admin',
+    darkTint: 'lg-tint-cyan',
+    lightTint: 'lg-light-cyan',
+    lightIconColor: 'text-cyan-700',
+    darkIconColor: 'text-cyan-200',
+  },
 ];
 
 type AccessState =
@@ -625,22 +683,22 @@ function WorkspaceApp() {
   return (
     <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex flex-col w-[248px] shrink-0 bg-[#0F172A] text-slate-100 sticky top-0 h-screen print:hidden">
-        <div className="px-5 py-4 flex items-center gap-3 border-b border-slate-800/80">
-          <div className="w-10 h-10 rounded-lg bg-white p-1 flex items-center justify-center shrink-0">
-            <RomaLogo variant="mark" className="w-full h-full" />
+      <aside className="hidden lg:flex flex-col w-[256px] shrink-0 liquid-glass-sidebar text-slate-100 sticky top-0 h-screen print:hidden">
+        <div className="px-5 py-4 flex items-center gap-3 border-b border-white/10">
+          <div className="w-10 h-10 rounded-[12px] liquid-glass-logo-dark p-1 flex items-center justify-center shrink-0">
+            <RomaLogo variant="mark" className="w-full h-full relative z-10" />
           </div>
           <div className="min-w-0 leading-tight">
             <div className="font-display text-sm font-extrabold tracking-tight text-[#FFE156] truncate">
               ROMA
             </div>
-            <div className="text-[10px] font-medium text-slate-300 truncate">
+            <div className="text-[10px] font-medium text-slate-300/90 truncate">
               Produções &amp; Eventos
             </div>
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-5 space-y-1">
+        <nav className="flex-1 px-3 py-5 space-y-1.5">
           {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -649,20 +707,26 @@ function WorkspaceApp() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`group w-full flex items-center gap-3 px-2.5 py-2 rounded-[14px] text-sm font-medium cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-white text-slate-900'
-                    : 'text-slate-300 hover:text-white hover:bg-white/8'
+                    ? 'liquid-glass-nav-active text-white'
+                    : 'liquid-glass-nav-item text-slate-300 hover:text-white'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                {item.label}
+                <span
+                  className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 liquid-glass-icon-dark ${item.darkTint} ${
+                    active ? 'liquid-glass-icon-dark-active text-white' : item.darkIconColor
+                  }`}
+                >
+                  <Icon className="w-4 h-4 relative z-10 drop-shadow-[0_1px_1px_rgba(2,6,23,0.45)]" strokeWidth={active ? 2.2 : 1.9} />
+                </span>
+                <span className="relative z-10">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="px-4 py-4 border-t border-slate-800/80 space-y-4">
+        <div className="px-4 py-4 border-t border-white/10 space-y-4">
           <div>
             <label htmlFor="sidebar-year" className="block text-[11px] font-medium text-slate-400 mb-1.5">
               Ano da agenda
@@ -671,17 +735,17 @@ function WorkspaceApp() {
               id="sidebar-year"
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
-              className="w-full h-9 px-3 rounded-lg bg-slate-800/90 border border-slate-700 text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-white/25"
+              className="w-full h-9 px-3 rounded-[10px] bg-white/8 border border-white/15 backdrop-blur-md text-sm font-mono text-white focus:outline-none focus:ring-2 focus:ring-white/25"
             >
               {[2026, 2027, 2028, 2029].map((y) => (
-                <option key={y} value={y}>
+                <option key={y} value={y} className="bg-slate-900 text-white">
                   {y}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
             <div className="min-w-0">
               <p className="text-xs font-medium text-white truncate">
                 {user.displayName || (isAdmin ? 'Admin' : 'Convidado')}
@@ -693,9 +757,9 @@ function WorkspaceApp() {
               onClick={handleSignOut}
               title="Sair"
               aria-label="Sair da conta"
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-[10px] liquid-glass-icon-dark flex items-center justify-center text-slate-200 hover:text-white cursor-pointer shrink-0"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5 relative z-10" />
             </button>
           </div>
         </div>
@@ -704,10 +768,10 @@ function WorkspaceApp() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top bar */}
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 print:hidden">
+        <header className="sticky top-0 z-30 h-16 liquid-glass-header px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="lg:hidden w-9 h-9 rounded-lg bg-white border border-slate-200 p-0.5 flex items-center justify-center shrink-0">
-              <RomaLogo variant="mark" className="w-full h-full" />
+            <div className="lg:hidden w-9 h-9 rounded-[11px] liquid-glass-icon-light p-0.5 flex items-center justify-center shrink-0">
+              <RomaLogo variant="mark" className="w-full h-full relative z-10" />
             </div>
             <h1 className="font-display text-base sm:text-lg font-semibold text-slate-900 truncate">
               {pageTitle}
@@ -719,7 +783,7 @@ function WorkspaceApp() {
               aria-label="Selecionar ano"
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
-              className="lg:hidden h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-mono text-slate-900"
+              className="lg:hidden h-9 px-2.5 rounded-[10px] liquid-glass-btn-light text-xs font-mono text-slate-900"
             >
               {[2026, 2027, 2028, 2029].map((y) => (
                 <option key={y} value={y}>
@@ -732,7 +796,7 @@ function WorkspaceApp() {
               <button
                 type="button"
                 onClick={() => setExportOpen(true)}
-                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium bg-white border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium liquid-glass-btn-light text-slate-800 rounded-[11px] cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
                 <span className="hidden sm:inline">Exportar</span>
@@ -747,7 +811,7 @@ function WorkspaceApp() {
                   setIsAddingExtraDate(true);
                   setBookingModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-medium bg-slate-900 text-white rounded-[11px] hover:bg-slate-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_4px_12px_-2px_rgba(15,23,42,0.3)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">Data extra</span>
@@ -758,29 +822,39 @@ function WorkspaceApp() {
               type="button"
               onClick={handleSignOut}
               aria-label="Sair"
-              className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              className="lg:hidden w-9 h-9 rounded-[11px] liquid-glass-icon-light flex items-center justify-center text-slate-700 cursor-pointer"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 relative z-10" />
             </button>
           </div>
         </header>
 
-        {/* Mobile navigation strip */}
-        <nav className="lg:hidden bg-white border-b border-slate-200 px-3 py-1.5 flex items-center gap-1 overflow-x-auto print:hidden">
+        {/* Mobile navigation strip with Liquid Glass icons */}
+        <nav className="lg:hidden liquid-glass-pill-bar px-3 py-2 flex items-center gap-2 overflow-x-auto print:hidden">
           {visibleNavItems.map((item) => {
+            const Icon = item.icon;
             const active = tab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`group inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-[12px] text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-slate-900 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_14px_-4px_rgba(15,23,42,0.38)]'
+                    : 'liquid-glass-btn-light text-slate-700 hover:text-slate-900'
                 }`}
               >
-                {item.label}
+                <span
+                  className={`w-6 h-6 rounded-[8px] flex items-center justify-center shrink-0 ${
+                    active
+                      ? `liquid-glass-icon-dark ${item.darkTint} ${item.darkIconColor}`
+                      : `liquid-glass-icon-light ${item.lightTint} ${item.lightIconColor}`
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 relative z-10" strokeWidth={active ? 2.2 : 1.9} />
+                </span>
+                <span>{item.label}</span>
               </button>
             );
           })}

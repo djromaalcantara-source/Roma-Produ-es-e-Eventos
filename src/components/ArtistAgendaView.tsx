@@ -25,6 +25,7 @@ import {
   formatMonthTitle,
   formatWeekdayShort,
 } from '../utils/dates';
+import { LiquidGlassSegmented } from './LiquidGlassSegmented';
 
 interface ArtistAgendaViewProps {
   year: number;
@@ -302,30 +303,24 @@ export function ArtistAgendaView({
   return (
     <div className="space-y-6">
       {/* Month selector strip */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 overflow-x-auto print:hidden">
-        <div className="flex items-center gap-1 min-w-max">
-          {MONTHS_SHORT.map((label, idx) => {
-            const active = idx === monthIndex;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => onSelectMonth(idx)}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-          <span className="ml-auto pl-3 pr-2 text-xs font-mono text-slate-400 whitespace-nowrap">
+      <LiquidGlassSegmented
+        variant="dark"
+        size="md"
+        fullWidthScroll
+        ariaLabel="Selecionar mês"
+        className="print:hidden"
+        value={String(monthIndex)}
+        onChange={(id) => onSelectMonth(Number(id))}
+        items={MONTHS_SHORT.map((label, idx) => ({
+          id: String(idx),
+          label,
+        }))}
+        trailing={
+          <span className="text-xs font-mono font-medium text-slate-400 whitespace-nowrap">
             {year}
           </span>
-        </div>
-      </div>
+        }
+      />
 
       {/* 4-column KPI strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
@@ -374,28 +369,18 @@ export function ArtistAgendaView({
             </select>
           )}
 
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
-            {(
-              [
-                ['all', 'Todos'],
-                ['pending', 'Pendentes'],
-                ['paid', 'Pagos'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setPaymentFilter(key)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  paymentFilter === key
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <LiquidGlassSegmented
+            variant="light"
+            size="sm"
+            ariaLabel="Filtrar por status de pagamento"
+            value={paymentFilter}
+            onChange={(id) => setPaymentFilter(id as 'all' | 'pending' | 'paid')}
+            items={[
+              { id: 'all', label: 'Todos' },
+              { id: 'pending', label: 'Pendentes' },
+              { id: 'paid', label: 'Pagos' },
+            ]}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -457,8 +442,8 @@ export function ArtistAgendaView({
       {/* Empty states / table */}
       {isAdmin && artists.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-          <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-4">
-            <CalendarClock className="w-6 h-6" />
+          <div className="mx-auto w-14 h-14 rounded-2xl liquid-glass-icon-light lg-light-violet text-violet-700 flex items-center justify-center mb-4">
+            <CalendarClock className="w-6 h-6 relative z-10" />
           </div>
           <h3 className="font-display text-base font-semibold text-slate-900 mb-1">
             Cadastre um artista primeiro
@@ -479,8 +464,8 @@ export function ArtistAgendaView({
         </div>
       ) : filteredEvents.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-          <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-4">
-            <CalendarClock className="w-6 h-6" />
+          <div className="mx-auto w-14 h-14 rounded-2xl liquid-glass-icon-light lg-light-violet text-violet-700 flex items-center justify-center mb-4">
+            <CalendarClock className="w-6 h-6 relative z-10" />
           </div>
           <h3 className="font-display text-base font-semibold text-slate-900 mb-1">
             Nenhuma apresentação neste mês

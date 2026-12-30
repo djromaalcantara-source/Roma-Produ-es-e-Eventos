@@ -22,6 +22,7 @@ import {
   getBookingTotal,
 } from '../utils/dates';
 import { RomaLogo } from './RomaLogo';
+import { LiquidGlassSegmented } from './LiquidGlassSegmented';
 
 interface AgendaViewProps {
   year: number;
@@ -126,30 +127,24 @@ export function AgendaView({
   return (
     <div className="space-y-6">
       {/* Month selector strip */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 overflow-x-auto print:hidden">
-        <div className="flex items-center gap-1 min-w-max">
-          {MONTHS_SHORT.map((label, idx) => {
-            const active = idx === monthIndex;
-            return (
-              <button
-                key={label}
-                type="button"
-                onClick={() => onSelectMonth(idx)}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-          <span className="ml-auto pl-3 pr-2 text-xs font-mono text-slate-400 whitespace-nowrap">
+      <LiquidGlassSegmented
+        variant="dark"
+        size="md"
+        fullWidthScroll
+        ariaLabel="Selecionar mês"
+        className="print:hidden"
+        value={String(monthIndex)}
+        onChange={(id) => onSelectMonth(Number(id))}
+        items={MONTHS_SHORT.map((label, idx) => ({
+          id: String(idx),
+          label,
+        }))}
+        trailing={
+          <span className="text-xs font-mono font-medium text-slate-400 whitespace-nowrap">
             {year}
           </span>
-        </div>
-      </div>
+        }
+      />
 
       {/* 4-column KPI summary strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden">
@@ -181,33 +176,21 @@ export function AgendaView({
 
       {/* Filters & view toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg overflow-x-auto max-w-full">
-          <button
-            type="button"
-            onClick={() => onSelectRestaurant('all')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              selectedRestaurantId === 'all'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Todos os restaurantes
-          </button>
-          {restaurants.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => onSelectRestaurant(r.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                selectedRestaurantId === r.id
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {r.name}
-            </button>
-          ))}
-        </div>
+        <LiquidGlassSegmented
+          variant="light"
+          size="sm"
+          ariaLabel="Filtrar por restaurante"
+          value={selectedRestaurantId}
+          onChange={onSelectRestaurant}
+          items={[
+            { id: 'all', label: 'Todos os restaurantes' },
+            ...restaurants.map((r) => ({
+              id: r.id,
+              label: r.name,
+              accentColor: r.accentColor,
+            })),
+          ]}
+        />
 
         <div className="flex items-center gap-2">
           <div className="relative flex-1 md:w-56">
@@ -217,36 +200,30 @@ export function AgendaView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar artista, estilo ou dia..."
-              className="w-full h-9 pl-9 pr-3 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900"
+              className="w-full h-9 pl-9 pr-3 text-sm bg-white/85 backdrop-blur-md border border-slate-200/90 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/15 focus:border-slate-900 transition-colors"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              aria-label="Visualização em tabela"
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                viewMode === 'table'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <List className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('venues')}
-              aria-label="Visualização por restaurante"
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                viewMode === 'venues'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-          </div>
+          <LiquidGlassSegmented
+            variant="light"
+            size="icon"
+            ariaLabel="Modo de visualização"
+            className="shrink-0"
+            value={viewMode}
+            onChange={(id) => setViewMode(id as 'table' | 'venues')}
+            items={[
+              {
+                id: 'table',
+                label: <List className="w-4 h-4" />,
+                ariaLabel: 'Visualização em tabela',
+              },
+              {
+                id: 'venues',
+                label: <LayoutGrid className="w-4 h-4" />,
+                ariaLabel: 'Visualização por restaurante',
+              },
+            ]}
+          />
         </div>
       </div>
 
@@ -264,6 +241,10 @@ export function AgendaView({
       </div>
 
       {/* Schedule content */}
+      <div
+        key={`${monthKey}-${selectedRestaurantId}-${viewMode}`}
+        className="liquid-content-enter"
+      >
       {filteredSlots.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
           <h3 className="font-display text-base font-semibold text-slate-900 mb-1">
@@ -534,6 +515,7 @@ export function AgendaView({
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
