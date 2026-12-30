@@ -3,7 +3,7 @@ interface RomaLogoProps {
   className?: string;
 }
 
-const FULL_LOGO_SRC = '/assets/aistudio/Co_pia_de_ROMA_120621a2.png';
+const FULL_LOGO_SRC = '/logo-full-transparent.png';
 const MARK_LOGO_SRC = '/logo-mark.png';
 
 /**
